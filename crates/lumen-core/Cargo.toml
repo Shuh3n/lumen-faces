@@ -1,0 +1,15 @@
+[package]
+name = "lumen-core"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Lumen Faces domain and application layer: pure, no I/O"
+
+[features]
+# Exposes in-memory fakes (`lumen_core::testing`) to other crates' tests.
+testing = []
+
+[dependencies]
+blake3 = "1"
+crossbeam-channel = "0.5"
+thiserror = "2"

@@ -1,0 +1,15 @@
+//! Lumen Faces core: domain model and use cases. Pure: no filesystem, SQLite,
+//! ONNX or network. Adapters implement the traits in [`ports`].
+
+pub mod content_key;
+pub mod enrollment;
+pub mod face;
+pub mod ids;
+pub mod matching;
+pub mod photo;
+pub mod ports;
+pub mod processing;
+pub mod rematch;
+
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;

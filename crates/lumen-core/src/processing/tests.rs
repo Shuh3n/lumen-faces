@@ -1,0 +1,284 @@
+use super::*;
+use crate::photo::PhotoStatus;
+use crate::testing::{FakeDecoder, FakeEngine, FakeStore, RecordingSink};
+use std::time::Instant;
+
+fn cfg() -> RunConfig {
+    RunConfig {
+        decode_threads: 3,
+        channel_capacity: 2,
+        claim_batch: 2,
+    }
+}
+
+fn run_fast(store: &FakeStore, decoder: &FakeDecoder, sink: &RecordingSink) -> StatusCounts {
+    let mut engine = FakeEngine::new();
+    Runner::run(
+        store,
+        decoder,
+        &mut engine,
+        sink,
+        &RunControl::new(),
+        &cfg(),
+    )
+    .expect("run")
+}
+
+fn wait_until(what: &str, cond: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !cond() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "timed out waiting for {what}"
+        );
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn done_events(sink: &RecordingSink) -> usize {
+    sink.events()
+        .iter()
+        .filter(|e| matches!(e, ProgressEvent::PhotoDone { .. }))
+        .count()
+}
+
+#[test]
+fn processes_all_pending_photos_to_done() {
+    let store = FakeStore::new();
+    store.add_photos(25);
+    let sink = RecordingSink::new();
+    let counts = run_fast(&store, &FakeDecoder::new(), &sink);
+    assert_eq!(
+        counts,
+        StatusCounts {
+            done: 25,
+            ..Default::default()
+        }
+    );
+    assert_eq!(store.faces().len(), 25);
+    assert_eq!(done_events(&sink), 25);
+    let events = sink.events();
+    assert_eq!(events.first(), Some(&ProgressEvent::Started { total: 25 }));
+    assert!(matches!(
+        events.last(),
+        Some(ProgressEvent::Finished { .. })
+    ));
+}
+
+#[test]
+fn not_found_becomes_missing_and_unsupported_is_recorded() {
+    let store = FakeStore::new();
+    let ids = store.add_photos(3);
+    let decoder = FakeDecoder::new()
+        .not_found("p001.jpg")
+        .unsupported("p002.jpg");
+    let counts = run_fast(&store, &decoder, &RecordingSink::new());
+    assert_eq!(
+        counts,
+        StatusCounts {
+            done: 1,
+            missing: 1,
+            unsupported: 1,
+            ..Default::default()
+        }
+    );
+    assert_eq!(store.photo(ids[1]).status, PhotoStatus::Missing);
+    assert_eq!(store.photo(ids[2]).status, PhotoStatus::Unsupported);
+}
+
+#[test]
+fn corrupt_photo_fails_three_times_across_three_runs() {
+    let store = FakeStore::new();
+    let ids = store.add_photos(2);
+    let decoder = FakeDecoder::new().corrupt("p000.jpg");
+    for expected in [
+        (PhotoStatus::Pending, 1),
+        (PhotoStatus::Pending, 2),
+        (PhotoStatus::Failed, 3),
+    ] {
+        run_fast(&store, &decoder, &RecordingSink::new());
+        let p = store.photo(ids[0]);
+        assert_eq!((p.status, p.attempts), expected);
+        assert!(p.last_error.is_some());
+    }
+    // Failed is terminal: a fourth run leaves it alone.
+    run_fast(&store, &decoder, &RecordingSink::new());
+    assert_eq!(store.photo(ids[0]).attempts, 3);
+    assert_eq!(store.photo(ids[1]).status, PhotoStatus::Done);
+}
+
+#[test]
+fn engine_failure_counts_as_an_attempt() {
+    let store = FakeStore::new();
+    let ids = store.add_photos(1);
+    let sink = RecordingSink::new();
+    let mut engine = FakeEngine::new().device_lost_on("p000.jpg");
+    Runner::run(
+        &store,
+        &FakeDecoder::new(),
+        &mut engine,
+        &sink,
+        &RunControl::new(),
+        &cfg(),
+    )
+    .expect("run");
+    let p = store.photo(ids[0]);
+    assert_eq!((p.status, p.attempts), (PhotoStatus::Pending, 1));
+    assert!(sink.any(|e| matches!(e, ProgressEvent::EngineFallback { .. })));
+    assert!(sink.any(|e| matches!(e, ProgressEvent::PhotoFailed { .. })));
+}
+
+#[test]
+fn in_flight_photos_are_recovered_on_start_and_processed() {
+    let store = FakeStore::new();
+    let ids = store.add_photos(4);
+    store.force_status(ids[0], PhotoStatus::Processing);
+    store.force_status(ids[1], PhotoStatus::Processing);
+    let counts = run_fast(&store, &FakeDecoder::new(), &RecordingSink::new());
+    assert_eq!(
+        counts,
+        StatusCounts {
+            done: 4,
+            ..Default::default()
+        }
+    );
+    assert_eq!(
+        store.photo(ids[0]).attempts,
+        0,
+        "recovery must not count as an attempt"
+    );
+}
+
+#[test]
+fn pause_stops_new_claims_until_resume() {
+    let store = FakeStore::new();
+    store.add_photos(30);
+    let sink = RecordingSink::new();
+    let decoder = FakeDecoder::new();
+    let control = RunControl::new();
+    let config = RunConfig {
+        decode_threads: 2,
+        channel_capacity: 2,
+        claim_batch: 1,
+    };
+
+    thread::scope(|s| {
+        let handle = s.spawn(|| {
+            let mut engine = FakeEngine::new().slow(Duration::from_millis(8));
+            Runner::run(&store, &decoder, &mut engine, &sink, &control, &config).expect("run")
+        });
+        wait_until("first photo", || done_events(&sink) >= 1);
+        control.pause();
+        wait_until("paused event", || sink.any(|e| *e == ProgressEvent::Paused));
+        thread::sleep(Duration::from_millis(80)); // let in-flight photos finish
+        let claimed = store.claimed_total();
+        let done = done_events(&sink);
+        thread::sleep(Duration::from_millis(120));
+        assert_eq!(store.claimed_total(), claimed, "no claims while paused");
+        assert_eq!(
+            done_events(&sink),
+            done,
+            "nothing new completes while paused"
+        );
+        assert!(claimed < 30);
+        assert_eq!(
+            store.counts().expect("counts").processing,
+            0,
+            "in-flight finished"
+        );
+
+        control.resume();
+        let counts = handle.join().expect("runner thread");
+        assert_eq!(counts.done, 30);
+    });
+    assert!(sink.any(|e| *e == ProgressEvent::Resumed));
+}
+
+#[test]
+fn stop_drains_and_leaves_remaining_pending() {
+    let store = FakeStore::new();
+    store.add_photos(30);
+    let sink = RecordingSink::new();
+    let decoder = FakeDecoder::new();
+    let control = RunControl::new();
+
+    let counts = thread::scope(|s| {
+        let handle = s.spawn(|| {
+            let mut engine = FakeEngine::new().slow(Duration::from_millis(8));
+            Runner::run(&store, &decoder, &mut engine, &sink, &control, &cfg()).expect("run")
+        });
+        wait_until("some progress", || done_events(&sink) >= 3);
+        control.stop();
+        handle.join().expect("runner thread")
+    });
+
+    assert_eq!(counts.processing, 0, "nothing stuck in flight");
+    assert!(counts.pending > 0 && counts.done >= 3);
+    assert_eq!(counts.done + counts.pending, 30, "nothing lost");
+
+    let counts = run_fast(&store, &decoder, &RecordingSink::new());
+    assert_eq!(counts.done, 30);
+}
+
+#[test]
+fn interrupted_then_resumed_run_equals_uninterrupted_run() {
+    let decoder = FakeDecoder::new()
+        .not_found("p005.jpg")
+        .unsupported("p017.jpg");
+
+    let straight = FakeStore::new();
+    straight.add_photos(40);
+    run_fast(&straight, &decoder, &RecordingSink::new());
+
+    let interrupted = FakeStore::new();
+    interrupted.add_photos(40);
+    let sink = RecordingSink::new();
+    let control = RunControl::new();
+    thread::scope(|s| {
+        let handle = s.spawn(|| {
+            let mut engine = FakeEngine::new().slow(Duration::from_millis(3));
+            Runner::run(&interrupted, &decoder, &mut engine, &sink, &control, &cfg()).expect("run")
+        });
+        wait_until("some progress", || done_events(&sink) >= 5);
+        control.stop();
+        handle.join().expect("runner thread");
+    });
+    run_fast(&interrupted, &decoder, &RecordingSink::new());
+
+    assert_eq!(straight.snapshot(), interrupted.snapshot());
+}
+
+#[test]
+fn already_stopped_control_claims_nothing() {
+    let store = FakeStore::new();
+    store.add_photos(5);
+    let control = RunControl::new();
+    control.stop();
+    let mut engine = FakeEngine::new();
+    let counts = Runner::run(
+        &store,
+        &FakeDecoder::new(),
+        &mut engine,
+        &RecordingSink::new(),
+        &control,
+        &cfg(),
+    )
+    .expect("run");
+    assert_eq!(counts.pending, 5);
+    assert_eq!(store.claimed_total(), 0);
+}
+
+#[test]
+fn run_control_state_machine() {
+    let c = RunControl::new();
+    assert_eq!(c.state(), RunState::Running);
+    c.pause();
+    assert_eq!(c.state(), RunState::Paused);
+    c.resume();
+    assert_eq!(c.state(), RunState::Running);
+    c.clone().stop();
+    assert_eq!(c.state(), RunState::Stopping);
+    c.resume();
+    c.pause();
+    assert_eq!(c.state(), RunState::Stopping, "stop is terminal");
+}

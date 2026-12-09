@@ -1,0 +1,208 @@
+//! Ports: traits implemented by adapters (decoder, engine, store, UI sink).
+
+use crate::face::{AnalyzedFace, Embedding, FaceQuality};
+use crate::ids::{FaceId, PersonId, PhotoId, RootId};
+use crate::matching::{Gallery, MatchDecision};
+use crate::photo::{Photo, TransitionError};
+
+/// Where a photo lives; the adapter resolves it to a real path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PhotoLocation {
+    /// Library root.
+    pub root_id: RootId,
+    /// Path relative to the root.
+    pub rel_path: String,
+}
+
+/// RGB8 image, already EXIF-oriented and downscaled by the adapter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedImage {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// `width * height * 3` bytes, row-major RGB.
+    pub rgb: Vec<u8>,
+}
+
+/// Why a photo could not be decoded.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum DecodeError {
+    /// File does not exist (moved, drive unplugged).
+    #[error("file not found")]
+    NotFound,
+    /// Format not supported (HEIC, RAW, ...).
+    #[error("unsupported format: {0}")]
+    Unsupported(String),
+    /// File is damaged.
+    #[error("corrupt file: {0}")]
+    Corrupt(String),
+    /// Other I/O failure.
+    #[error("i/o error: {0}")]
+    Io(String),
+}
+
+/// Decodes photos. Called concurrently from several worker threads.
+pub trait PhotoDecoder: Send + Sync {
+    /// Decodes the photo at `location`.
+    fn decode(&self, location: &PhotoLocation) -> Result<DecodedImage, DecodeError>;
+}
+
+/// Inference failure.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum EngineError {
+    /// The GPU device was lost; the engine may need rebuilding or a CPU fallback.
+    #[error("device lost: {0}")]
+    DeviceLost(String),
+    /// Any other failure.
+    #[error("engine error: {0}")]
+    Other(String),
+}
+
+/// Detects, aligns and embeds faces. Used from a single inference thread.
+pub trait FaceEngine: Send {
+    /// Returns all faces found in `image`.
+    fn analyze(&mut self, image: &DecodedImage) -> Result<Vec<AnalyzedFace>, EngineError>;
+    /// Identifier of the model; stored per face to detect model changes.
+    fn model_id(&self) -> &str;
+}
+
+/// Persistence failure.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum StoreError {
+    /// Unknown photo id.
+    #[error("photo {0} not found")]
+    PhotoNotFound(PhotoId),
+    /// Status transition not allowed.
+    #[error(transparent)]
+    Transition(#[from] TransitionError),
+    /// Adapter-specific failure (I/O, SQL, ...).
+    #[error("store backend error: {0}")]
+    Backend(String),
+}
+
+/// Photo counts per status.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StatusCounts {
+    /// Waiting.
+    pub pending: usize,
+    /// In flight.
+    pub processing: usize,
+    /// Done.
+    pub done: usize,
+    /// Gave up.
+    pub failed: usize,
+    /// File missing.
+    pub missing: usize,
+    /// Unsupported format.
+    pub unsupported: usize,
+}
+
+impl StatusCounts {
+    /// Total number of photos.
+    pub fn total(&self) -> usize {
+        self.pending + self.processing + self.done + self.failed + self.missing + self.unsupported
+    }
+}
+
+/// Queue and persistence operations.
+///
+/// Methods take `&self` and implementations must be `Sync`: the runner calls
+/// the store from a feeder thread (claims) and a writer thread (results). The
+/// SQLite adapter is expected to serialize access internally.
+pub trait ProjectStore: Send + Sync {
+    /// Startup recovery: every `Processing` photo goes back to `Pending`
+    /// (attempts unchanged). Returns how many were recovered.
+    fn recover_in_flight(&self) -> Result<usize, StoreError>;
+
+    /// Atomically moves up to `n` `Pending` photos with id greater than
+    /// `after` (ascending id order) to `Processing` and returns them.
+    ///
+    /// The cursor lets one run walk the queue once, so a photo that just
+    /// failed is retried on the next run, not immediately in a hot loop.
+    fn claim_next(&self, after: Option<PhotoId>, n: usize) -> Result<Vec<Photo>, StoreError>;
+
+    /// Stores the faces of a photo and moves it `Processing -> Done`, atomically.
+    fn complete(
+        &self,
+        photo_id: PhotoId,
+        faces: Vec<AnalyzedFace>,
+        model_id: &str,
+    ) -> Result<(), StoreError>;
+
+    /// Applies the `Fail` transition and records the reason.
+    fn fail(&self, photo_id: PhotoId, reason: &str) -> Result<(), StoreError>;
+
+    /// `Processing -> Missing`.
+    fn mark_missing(&self, photo_id: PhotoId) -> Result<(), StoreError>;
+
+    /// `Processing -> Unsupported`, recording the reason.
+    fn mark_unsupported(&self, photo_id: PhotoId, reason: &str) -> Result<(), StoreError>;
+
+    /// Photo counts per status.
+    fn counts(&self) -> Result<StatusCounts, StoreError>;
+
+    /// Creates a person.
+    fn add_person(&self, name: &str, group: Option<&str>) -> Result<PersonId, StoreError>;
+
+    /// Records an enrollment sample for a person.
+    fn add_enrollment_sample(
+        &self,
+        person: PersonId,
+        embedding: &Embedding,
+        source: &str,
+    ) -> Result<(), StoreError>;
+
+    /// All enrollment samples, grouped by person.
+    fn gallery(&self) -> Result<Gallery, StoreError>;
+
+    /// Faces eligible for (re)matching: those without a manual decision.
+    fn faces_for_matching(&self) -> Result<Vec<(FaceId, Embedding, FaceQuality)>, StoreError>;
+
+    /// Saves automatic decisions. Must never overwrite a manual decision.
+    fn save_decisions(&self, decisions: Vec<(FaceId, MatchDecision)>) -> Result<(), StoreError>;
+}
+
+/// Progress notifications for the UI or CLI.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ProgressEvent {
+    /// A run began with this many pending photos.
+    Started {
+        /// Pending photos at start.
+        total: usize,
+    },
+    /// A photo was processed.
+    PhotoDone {
+        /// The photo.
+        id: PhotoId,
+        /// Faces found.
+        faces: usize,
+    },
+    /// A photo did not complete (failed, missing, unsupported).
+    PhotoFailed {
+        /// The photo.
+        id: PhotoId,
+        /// Human-readable reason.
+        reason: String,
+    },
+    /// The runner noticed a pause request and stopped claiming.
+    Paused,
+    /// The runner resumed claiming.
+    Resumed,
+    /// The run ended (completed or stopped).
+    Finished {
+        /// Counts at the end.
+        counts: StatusCounts,
+    },
+    /// The engine lost its device (placeholder for the fallback slice).
+    EngineFallback {
+        /// Why.
+        reason: String,
+    },
+}
+
+/// Receives progress events. Called from several threads.
+pub trait ProgressSink: Send + Sync {
+    /// Delivers one event.
+    fn emit(&self, event: ProgressEvent);
+}
