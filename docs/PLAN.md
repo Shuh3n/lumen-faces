@@ -320,6 +320,17 @@ enrollment/
 | **M7 Download site** | Astro one-pager in `site/` linking to the latest release; SmartScreen guide; checksum | A non-technical tester goes from the URL to the open app unaided |
 | **Post-v1** | Unknown-face clustering, HEIC, tiled detection for tiny faces, Windows ML EP, sidecar inference process | — |
 
+### M0 findings (2026-12-09, RX 6500 XT, speed part)
+
+Details and commands: `spikes/m0-engine/README.md`.
+
+- **Go: the stack works.** `ort 2.0.0-rc.15` (ONNX Runtime 1.31) + DirectML loads and runs YuNet, SFace, and AuraFace FP32/FP16. Only `DirectML.dll` ships next to the exe; ONNX Runtime is statically linked.
+- **The GPU pays off for recognition:** AuraFace takes ~130 ms per 5 faces on DirectML vs ~1,840 ms on CPU (~14×). For SFace the gain is ~5×.
+- **The real bottleneck is decode + resize** (~400–500 ms per 12 MP photo): the pure-Rust `image` decoder plus a Triangle resize of the full-size image. M1 must decode with DCT downscaling (`turbojpeg`, 1/4 scale), run decode on a parallel CPU pool, and overlap it with GPU inference.
+- **AuraFace on DirectML fails at batch > 1** (`BatchNormalization … 80070057`). Batch 1 works, so the spike caps the batch at 1 on DirectML. Try a fixed-batch re-export of the model in M1.
+- **FP16 halves the file size with no speed gain;** FP16 vs FP32 cos-sim was 1.0000 on random inputs. Keep FP16 for size, pending validation on real faces.
+- **Pending (needs consented photos):** accuracy of AuraFace vs SFace via `m0 verify`, and a detection sanity check via `m0 detect`.
+
 **Minimum for the camp:** M0–M4, run from a dev build on the organizer's PC. M5–M7 make it shareable with other people.
 
 > M7 does not depend on M1–M5: the site can be built in parallel by whoever is strongest in TypeScript, with a placeholder button until the first release exists.
