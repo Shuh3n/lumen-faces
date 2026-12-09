@@ -331,6 +331,19 @@ Details and commands: `spikes/m0-engine/README.md`.
 - **FP16 halves the file size with no speed gain;** FP16 vs FP32 cos-sim was 1.0000 on random inputs. Keep FP16 for size, pending validation on real faces.
 - **Pending (needs consented photos):** accuracy of AuraFace vs SFace via `m0 verify`, and a detection sanity check via `m0 detect`.
 
+### M1 results (2026-12-10)
+
+M1 is done. The crates are `lumen-core`, `lumen-store`, `lumen-engine`, and `lumen-cli`; the workspace has 194 tests and the chaos test passes. Usage: `lumen --help`.
+
+- **Chaos test passes.** About 11 hard kills per run (TerminateProcess) at random points, and the final DB is bit-for-bit identical to an uninterrupted run: statuses, attempts, every face and embedding, and the decisions. It passed 3 consecutive runs, and lock takeover after a kill works.
+- **Speed (8 logical cores, 7 decode threads, AuraFace FP16 on DirectML):** 300 synthetic 12 MP photos processed in ~8.5 s (**~35 photos/s**) with DirectML, ~10 s on CPU. The synthetic photos have no faces, so recognition is not included here.
+  - Estimate for real photos: `seconds ≈ photos / 35 + faces / 364`. 3,000 photos with ~5 faces each comes to roughly 2–3 minutes.
+  - The pipeline is decode-bound; profiling why it stays below the theoretical ~65 photos/s is a post-v1 optimization.
+- **Decoder:** `jpeg-decoder` with DCT scaling + `fast_image_resize` (~85–107 ms per 12 MP photo, single thread). It is pure Rust, so no CMake/NASM is needed (replaces the `turbojpeg` plan).
+- **DirectML batching fixed:** a fixed batch-8 AuraFace FP16 model (`scripts/fix_batch.py`) runs at 364 faces/s vs 63 faces/s at batch 1. SFace is baked to batch 1.
+- **GPU loss:** on `DeviceLost`, the engine falls back to CPU and retries the photo once.
+- **Still open:** accuracy on real faces (AuraFace vs SFace, threshold calibration; the match thresholds are provisional), the per-photo watchdog (M5), and adding samples to an already-enrolled person (`enroll --force` currently creates a duplicate).
+
 **Minimum for the camp:** M0–M4, run from a dev build on the organizer's PC. M5–M7 make it shareable with other people.
 
 > M7 does not depend on M1–M5: the site can be built in parallel by whoever is strongest in TypeScript, with a placeholder button until the first release exists.
