@@ -1,0 +1,86 @@
+//! Lumen Faces desktop app: a Tauri shell over [`service::AppService`].
+
+mod adapters;
+mod ipc;
+pub mod service;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use tauri::{Manager, WindowEvent};
+
+use crate::adapters::{OnnxEngineFactory, SystemKeepAwake};
+use crate::ipc::TauriSink;
+use crate::service::{AppService, Deps, Settings};
+
+/// Set once the window asked to close, so a second click does not start a second drain.
+struct Closing(AtomicBool);
+
+fn focus_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn build_service(app: &tauri::App) -> Result<AppService, Box<dyn std::error::Error>> {
+    let config_dir: PathBuf = app.path().app_config_dir()?;
+    Ok(AppService::new(Deps {
+        sink: Arc::new(TauriSink::new(app.handle().clone())),
+        engines: Arc::new(OnnxEngineFactory {
+            resource_dir: app.path().resource_dir().ok(),
+        }),
+        keep_awake: Arc::new(SystemKeepAwake),
+        recent_file: config_dir.join("recent-projects.json"),
+        settings: Settings::default(),
+    }))
+}
+
+/// Closing the window while photos are processed: stop gracefully, back up, then exit.
+fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
+    let WindowEvent::CloseRequested { api, .. } = event else {
+        return;
+    };
+    api.prevent_close();
+    let app = window.app_handle().clone();
+    if app.state::<Closing>().0.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // Looks closed at once; the drain (a few seconds at most) happens behind it.
+    let _ = window.hide();
+    let service = app.state::<AppService>().inner().clone();
+    std::thread::spawn(move || {
+        service.shutdown();
+        app.exit(0);
+    });
+}
+
+pub fn run() {
+    let builder = ipc::builder();
+    #[cfg(debug_assertions)]
+    {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/src/bindings.ts");
+        if let Err(e) = ipc::export_bindings(&builder, &path) {
+            eprintln!("lumen: could not write the typed bindings: {e}");
+        }
+    }
+
+    tauri::Builder::default()
+        // Must be the first plugin: a second launch focuses the running window.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            focus_main_window(app);
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(builder.invoke_handler())
+        .setup(move |app| {
+            builder.mount_events(app)?;
+            app.manage(build_service(app)?);
+            app.manage(Closing(AtomicBool::new(false)));
+            Ok(())
+        })
+        .on_window_event(on_window_event)
+        .run(tauri::generate_context!())
+        .expect("error while running Lumen Faces");
+}

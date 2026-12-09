@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissions of the main window: IPC with the Rust backend, events and the folder picker. No network, no file-system plugin.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

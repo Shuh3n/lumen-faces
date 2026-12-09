@@ -1,0 +1,14 @@
+{
+  "name": "lumen-faces",
+  "private": true,
+  "packageManager": "pnpm@12.28.0",
+  "scripts": {
+    "dev": "corepack pnpm --filter lumen-ui dev",
+    "build": "corepack pnpm --filter lumen-ui build",
+    "test": "corepack pnpm --filter lumen-ui test",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

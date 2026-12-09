@@ -1,0 +1,40 @@
+[package]
+name = "lumen-app"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Lumen Faces desktop app: Tauri shell, commands and events (driving adapter)"
+
+[lib]
+name = "lumen_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lumen-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+lumen-core = { path = "../crates/lumen-core" }
+lumen-store = { path = "../crates/lumen-store" }
+lumen-engine = { path = "../crates/lumen-engine" }
+lumen-ingest = { path = "../crates/lumen-ingest" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tauri-specta = { version = "2.0.0-rc.30", features = ["derive", "typescript"] }
+specta = { version = "2.0.0-rc", features = ["derive"] }
+specta-typescript = "0.0.16"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+
+[dev-dependencies]
+lumen-core = { path = "../crates/lumen-core", features = ["testing"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+rand = "0.9"
+tempfile = "3"

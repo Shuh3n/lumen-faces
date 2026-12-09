@@ -1,0 +1,523 @@
+//! The application service: every use case the UI can trigger, with no Tauri types.
+//!
+//! The Tauri layer (`crate::commands`) is a thin driving adapter over [`AppService`].
+//! Long jobs (scan, enroll, process) run on background threads and report through an
+//! [`EventSink`]; only one runs at a time.
+
+pub mod awake;
+pub mod engine;
+pub mod error;
+pub mod events;
+mod jobs;
+pub mod models;
+pub mod progress;
+pub mod recent;
+pub mod types;
+
+#[cfg(test)]
+mod tests;
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use lumen_core::ids::RootId;
+use lumen_core::ports::ProjectStore;
+use lumen_core::processing::{RunControl, RunState};
+use lumen_core::rematch::rematch;
+use lumen_core::thresholds::provisional_policy;
+use lumen_store::{LibraryRoot, Project};
+
+pub use awake::{KeepAwake, NoKeepAwake};
+pub use engine::{BuiltEngine, EngineFactory};
+pub use error::AppError;
+pub use events::{AppEvent, EventSink};
+pub use types::{
+    EngineOptions, EnginePreference, JobKind, MatchSummary, ProjectSummary, RecentProject,
+    RecognizerChoice, RootInfo, RunStateDto,
+};
+
+use events::{JobError, ProcessState};
+use recent::RecentProjects;
+
+/// Timings, injectable so tests do not wait minutes.
+#[derive(Clone, Copy, Debug)]
+pub struct Settings {
+    /// Database snapshot period while processing.
+    pub backup_interval: Duration,
+    /// How long closing waits for the current photo to finish.
+    pub shutdown_grace: Duration,
+    /// Minimum gap between two progress events.
+    pub progress_interval: Duration,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            backup_interval: Duration::from_secs(10 * 60),
+            shutdown_grace: Duration::from_secs(5),
+            progress_interval: progress::PROGRESS_INTERVAL,
+        }
+    }
+}
+
+/// What the service needs from the outside world.
+pub struct Deps {
+    pub sink: Arc<dyn EventSink>,
+    pub engines: Arc<dyn EngineFactory>,
+    pub keep_awake: Arc<dyn KeepAwake>,
+    /// The recent-projects JSON file.
+    pub recent_file: PathBuf,
+    pub settings: Settings,
+}
+
+struct Job {
+    kind: JobKind,
+    /// Pause/stop handle; only the processing job has one.
+    control: Option<RunControl>,
+    /// False while the models are still loading.
+    engine_ready: bool,
+}
+
+#[derive(Default)]
+struct State {
+    project: Option<Arc<Project>>,
+    job: Option<Job>,
+}
+
+pub(crate) struct Inner {
+    deps: Deps,
+    recent: RecentProjects,
+    state: Mutex<State>,
+    /// Signalled whenever the running job ends.
+    idle: Condvar,
+}
+
+/// The application service. Cheap to clone; every clone shares the same state.
+#[derive(Clone)]
+pub struct AppService {
+    inner: Arc<Inner>,
+}
+
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+fn project_name(dir: &Path) -> String {
+    let file = dir.file_name().map_or_else(
+        || dir.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    match file.strip_suffix(".lumen") {
+        Some(stem) if !stem.is_empty() => stem.to_owned(),
+        _ => file,
+    }
+}
+
+fn root_info(root: LibraryRoot) -> RootInfo {
+    RootInfo {
+        id: root.id.0,
+        available: root.path.is_dir(),
+        path: root.path.display().to_string(),
+        label: root.label,
+    }
+}
+
+impl Inner {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn emit(&self, event: AppEvent) {
+        self.deps.sink.emit(event);
+    }
+
+    pub(crate) fn run_state(&self) -> RunStateDto {
+        match &self.lock().job {
+            Some(Job {
+                kind: JobKind::Process,
+                control: Some(control),
+                engine_ready,
+            }) => match control.state() {
+                RunState::Running if !engine_ready => RunStateDto::Starting,
+                RunState::Running => RunStateDto::Running,
+                RunState::Paused => RunStateDto::Paused,
+                RunState::Stopping => RunStateDto::Stopping,
+            },
+            _ => RunStateDto::Idle,
+        }
+    }
+
+    pub(crate) fn mark_engine_ready(&self) {
+        if let Some(job) = self.lock().job.as_mut() {
+            job.engine_ready = true;
+        }
+    }
+
+    fn finish_job(&self) {
+        self.lock().job = None;
+        self.idle.notify_all();
+    }
+
+    /// Waits until no job runs; false on timeout.
+    fn wait_idle(&self, timeout: Duration) -> bool {
+        let guard = self.lock();
+        let (_guard, result) = self
+            .idle
+            .wait_timeout_while(guard, timeout, |s| s.job.is_some())
+            .unwrap_or_else(PoisonError::into_inner);
+        !result.timed_out()
+    }
+}
+
+/// Holds the job slot for a short synchronous operation.
+struct InlineJob<'a>(&'a Inner);
+
+impl Drop for InlineJob<'_> {
+    fn drop(&mut self) {
+        self.0.finish_job();
+    }
+}
+
+impl AppService {
+    pub fn new(deps: Deps) -> Self {
+        let recent = RecentProjects::new(deps.recent_file.clone());
+        Self {
+            inner: Arc::new(Inner {
+                deps,
+                recent,
+                state: Mutex::new(State::default()),
+                idle: Condvar::new(),
+            }),
+        }
+    }
+
+    // ---------------------------------------------------------------- projects
+
+    /// Creates a project folder and opens it.
+    pub fn create_project(&self, dir: &Path) -> Result<ProjectSummary, AppError> {
+        self.close_project()?;
+        let project = Project::create(dir)?;
+        self.install(project)
+    }
+
+    /// Opens an existing project folder.
+    pub fn open_project(&self, dir: &Path) -> Result<ProjectSummary, AppError> {
+        if !dir.is_dir() {
+            return Err(AppError::folder_not_found());
+        }
+        self.close_project()?;
+        let project = Project::open(dir)?;
+        self.install(project)
+    }
+
+    fn install(&self, project: Project) -> Result<ProjectSummary, AppError> {
+        let project = Arc::new(project);
+        self.inner
+            .recent
+            .touch(project.dir(), &project_name(project.dir()), now_secs());
+        let summary = summarize(&project)?;
+        self.inner.lock().project = Some(project);
+        Ok(summary)
+    }
+
+    /// Closes the open project: stops processing, waits for the current photo, takes a
+    /// final backup. A no-op when nothing is open. `busy` when a scan or enrollment is
+    /// still finishing after the grace period.
+    pub fn close_project(&self) -> Result<(), AppError> {
+        if self.inner.lock().project.is_none() {
+            return Ok(());
+        }
+        self.request_stop();
+        if !self
+            .inner
+            .wait_idle(self.inner.deps.settings.shutdown_grace)
+        {
+            return Err(AppError::busy());
+        }
+        let project = self.inner.lock().project.take();
+        if let Some(project) = project
+            && let Err(e) = project.store().backup_now()
+        {
+            eprintln!("lumen: backup on close failed: {e}");
+        }
+        Ok(())
+    }
+
+    /// Window is closing: stop gracefully, back up, and let go of the project. Never
+    /// fails; a job that does not drain in time is left to die with the process (the
+    /// database is crash-consistent).
+    pub fn shutdown(&self) {
+        self.request_stop();
+        let _ = self
+            .inner
+            .wait_idle(self.inner.deps.settings.shutdown_grace);
+        let project = self.inner.lock().project.take();
+        if let Some(project) = project
+            && let Err(e) = project.store().backup_now()
+        {
+            eprintln!("lumen: backup on shutdown failed: {e}");
+        }
+    }
+
+    /// The recent projects, most recent first.
+    pub fn recent_projects(&self) -> Vec<RecentProject> {
+        self.inner.recent.list()
+    }
+
+    /// Counts and settings of the open project.
+    pub fn project_summary(&self) -> Result<ProjectSummary, AppError> {
+        let project = self.project()?;
+        summarize(&project)
+    }
+
+    fn project(&self) -> Result<Arc<Project>, AppError> {
+        self.inner
+            .lock()
+            .project
+            .clone()
+            .ok_or_else(AppError::no_project)
+    }
+
+    // ------------------------------------------------------------------- roots
+
+    /// The photo folders of the project.
+    pub fn list_roots(&self) -> Result<Vec<RootInfo>, AppError> {
+        Ok(self
+            .project()?
+            .store()
+            .roots()?
+            .into_iter()
+            .map(root_info)
+            .collect())
+    }
+
+    /// Registers a photo folder.
+    pub fn add_root(&self, path: &Path) -> Result<RootInfo, AppError> {
+        let project = self.project()?;
+        let _slot = self.inline_job(JobKind::Scan)?;
+        if !path.is_dir() {
+            return Err(AppError::folder_not_found());
+        }
+        let path = std::path::absolute(path).map_err(|_| AppError::folder_not_found())?;
+        let label = path
+            .file_name()
+            .map_or_else(|| "photos".to_owned(), |n| n.to_string_lossy().into_owned());
+        let id = project.store().add_root(&path, &label)?;
+        Ok(RootInfo {
+            id: id.0,
+            path: path.display().to_string(),
+            label,
+            available: true,
+        })
+    }
+
+    /// Points a photo folder at its new location (drive letter changed, folder moved).
+    pub fn remap_root(&self, id: i64, path: &Path) -> Result<(), AppError> {
+        let project = self.project()?;
+        let _slot = self.inline_job(JobKind::Scan)?;
+        if !path.is_dir() {
+            return Err(AppError::folder_not_found());
+        }
+        let path = std::path::absolute(path).map_err(|_| AppError::folder_not_found())?;
+        project.store().remap_root(RootId(id), &path)?;
+        Ok(())
+    }
+
+    // -------------------------------------------------------------------- jobs
+
+    /// Which job holds the slot right now, if any.
+    pub fn current_job(&self) -> Option<JobKind> {
+        self.inner.lock().job.as_ref().map(|j| j.kind)
+    }
+
+    /// Reports `busy` early, so it wins over argument checks.
+    fn ensure_idle(&self) -> Result<(), AppError> {
+        if self.inner.lock().job.is_some() {
+            return Err(AppError::busy());
+        }
+        Ok(())
+    }
+
+    fn inline_job(&self, kind: JobKind) -> Result<InlineJob<'_>, AppError> {
+        let mut st = self.inner.lock();
+        if st.job.is_some() {
+            return Err(AppError::busy());
+        }
+        st.job = Some(Job {
+            kind,
+            control: None,
+            engine_ready: true,
+        });
+        Ok(InlineJob(&self.inner))
+    }
+
+    /// Claims the job slot and runs `body` on a background thread. `body` owns the
+    /// project handle and must drop it before returning, so that the project lock is
+    /// free by the time the slot is. The events it returns are sent after the slot is
+    /// released, so a listener may start the next job at once.
+    fn spawn_job(
+        &self,
+        kind: JobKind,
+        control: Option<RunControl>,
+        first_events: Vec<AppEvent>,
+        body: impl FnOnce(&Arc<Inner>, Arc<Project>) -> Vec<AppEvent> + Send + 'static,
+    ) -> Result<(), AppError> {
+        let project = {
+            let mut st = self.inner.lock();
+            let project = st.project.clone().ok_or_else(AppError::no_project)?;
+            if st.job.is_some() {
+                return Err(AppError::busy());
+            }
+            st.job = Some(Job {
+                kind,
+                control,
+                engine_ready: false,
+            });
+            project
+        };
+        for event in first_events {
+            self.inner.emit(event);
+        }
+        let inner = Arc::clone(&self.inner);
+        let spawned = thread::Builder::new()
+            .name(format!("lumen-{kind:?}").to_lowercase())
+            .spawn(move || {
+                let events = catch_unwind(AssertUnwindSafe(|| body(&inner, project)))
+                    .unwrap_or_else(|_| {
+                        eprintln!("lumen: the {kind:?} job panicked");
+                        jobs::failure(kind, AppError::internal())
+                    });
+                inner.finish_job();
+                for event in events {
+                    inner.emit(event);
+                }
+            });
+        if spawned.is_err() {
+            self.inner.finish_job();
+            return Err(AppError::internal());
+        }
+        Ok(())
+    }
+
+    /// Finds the photos under every folder and queues the new ones. Returns at once;
+    /// progress arrives as `scan-progress` and `scan-finished`.
+    pub fn scan(&self) -> Result<(), AppError> {
+        let project = self.project()?;
+        self.ensure_idle()?;
+        if project.store().roots()?.is_empty() {
+            return Err(AppError::no_photo_folders());
+        }
+        self.spawn_job(JobKind::Scan, None, vec![], jobs::scan)
+    }
+
+    /// Enrolls the people found in `<id>_<Name_Surname>` sub-folders of `dir`. Returns
+    /// at once; progress arrives as `enroll-progress` and `enroll-finished`.
+    pub fn enroll_folder(&self, dir: &Path) -> Result<(), AppError> {
+        self.project()?;
+        self.ensure_idle()?;
+        if !dir.is_dir() {
+            return Err(AppError::folder_not_found());
+        }
+        let layout = lumen_ingest::enrollment_folder::list_person_folders(dir)?;
+        if layout.people.is_empty() {
+            return Err(AppError::no_people_folders());
+        }
+        self.spawn_job(JobKind::Enroll, None, vec![], move |inner, project| {
+            jobs::enroll(inner, project, layout)
+        })
+    }
+
+    /// Starts (or restarts) processing the pending photos. Returns at once.
+    pub fn start_processing(&self, options: Option<EngineOptions>) -> Result<(), AppError> {
+        let project = self.project()?;
+        self.ensure_idle()?;
+        if project.store().roots()?.is_empty() {
+            return Err(AppError::no_photo_folders());
+        }
+        let control = RunControl::new();
+        let worker_control = control.clone();
+        self.spawn_job(
+            JobKind::Process,
+            Some(control),
+            vec![AppEvent::ProcessState(ProcessState {
+                state: RunStateDto::Starting,
+            })],
+            move |inner, project| {
+                jobs::process(inner, project, &worker_control, options.unwrap_or_default())
+            },
+        )
+    }
+
+    fn with_control(&self, f: impl FnOnce(&RunControl)) -> Result<(), AppError> {
+        match &self.inner.lock().job {
+            Some(Job {
+                kind: JobKind::Process,
+                control: Some(control),
+                ..
+            }) => f(control),
+            _ => return Err(AppError::not_running()),
+        }
+        self.inner.emit(AppEvent::ProcessState(ProcessState {
+            state: self.inner.run_state(),
+        }));
+        Ok(())
+    }
+
+    /// No new photos are started; the one in flight finishes.
+    pub fn pause_processing(&self) -> Result<(), AppError> {
+        self.with_control(RunControl::pause)
+    }
+
+    /// Continues after a pause.
+    pub fn resume_processing(&self) -> Result<(), AppError> {
+        self.with_control(RunControl::resume)
+    }
+
+    /// Stops after the photo in flight; what is done stays done.
+    pub fn stop_processing(&self) -> Result<(), AppError> {
+        self.with_control(RunControl::stop)
+    }
+
+    /// Asks a running processing job to stop (no error when there is none).
+    fn request_stop(&self) {
+        let _ = self.stop_processing();
+    }
+
+    /// State of the processing run.
+    pub fn run_state(&self) -> RunStateDto {
+        self.inner.run_state()
+    }
+
+    /// Re-runs matching over the stored faces with the provisional thresholds.
+    pub fn run_match(&self) -> Result<MatchSummary, AppError> {
+        let project = self.project()?;
+        let _slot = self.inline_job(JobKind::Match)?;
+        let store = project.store();
+        let policy = provisional_policy(store.active_model()?.as_deref());
+        Ok(rematch(store, &policy)?.into())
+    }
+}
+
+fn summarize(project: &Project) -> Result<ProjectSummary, AppError> {
+    let store = project.store();
+    Ok(ProjectSummary {
+        name: project_name(project.dir()),
+        dir: project.dir().display().to_string(),
+        counts: store.counts()?.into(),
+        people_count: store.people()?.len(),
+        decisions: store.decision_counts()?.into(),
+        active_model: store.active_model()?,
+        roots: store.roots()?.into_iter().map(root_info).collect(),
+    })
+}
+
+impl From<JobError> for AppEvent {
+    fn from(e: JobError) -> Self {
+        Self::JobError(e)
+    }
+}
