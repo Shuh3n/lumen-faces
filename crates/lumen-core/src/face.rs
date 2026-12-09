@@ -97,6 +97,19 @@ impl Embedding {
         Ok(Self(values))
     }
 
+    /// Rebuilds an embedding from components that were already normalized
+    /// (e.g. read back from storage), without normalizing again, so the
+    /// round trip is bit-exact. Rejects empty or non-finite input.
+    pub fn from_normalized(values: Vec<f32>) -> Result<Self, EmbeddingError> {
+        if values.is_empty() {
+            return Err(EmbeddingError::Empty);
+        }
+        if values.iter().any(|v| !v.is_finite()) {
+            return Err(EmbeddingError::InvalidNorm);
+        }
+        Ok(Self(values))
+    }
+
     /// Number of components.
     pub fn dim(&self) -> usize {
         self.0.len()
@@ -150,6 +163,32 @@ mod tests {
         assert!((e.as_slice()[1] - 0.8).abs() < 1e-6);
         let n: f32 = e.as_slice().iter().map(|v| v * v).sum();
         assert!((n - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn from_normalized_keeps_components_bit_exact() {
+        let original = Embedding::new(vec![0.3, -1.7, 2.9, 0.01]).expect("valid");
+        let restored = Embedding::from_normalized(original.as_slice().to_vec()).expect("valid");
+        assert_eq!(restored, original);
+        for (a, b) in restored.as_slice().iter().zip(original.as_slice()) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+    }
+
+    #[test]
+    fn from_normalized_rejects_empty_and_non_finite() {
+        assert_eq!(
+            Embedding::from_normalized(vec![]),
+            Err(EmbeddingError::Empty)
+        );
+        assert_eq!(
+            Embedding::from_normalized(vec![0.5, f32::NAN]),
+            Err(EmbeddingError::InvalidNorm)
+        );
+        assert_eq!(
+            Embedding::from_normalized(vec![f32::INFINITY]),
+            Err(EmbeddingError::InvalidNorm)
+        );
     }
 
     #[test]
