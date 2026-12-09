@@ -12,17 +12,17 @@ path = "src/main.rs"
 [features]
 # Hidden deterministic engine + `--engine` / `--stop-after` options, used by the
 # chaos and CLI tests. Never enabled in shipped builds.
-test-engine = []
+test-engine = ["lumen-core/testing"]
 
 [dependencies]
 lumen-core = { path = "../lumen-core" }
 lumen-store = { path = "../lumen-store" }
 lumen-engine = { path = "../lumen-engine" }
+lumen-ingest = { path = "../lumen-ingest" }
 anyhow = "1"
 blake3 = "1"
 clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
-rayon = "1"
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

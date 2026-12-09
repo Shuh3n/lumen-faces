@@ -1,0 +1,15 @@
+[package]
+name = "lumen-ingest"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Lumen Faces file-system use cases shared by the CLI and the app: scanning libraries and reading enrollment folders"
+
+[dependencies]
+lumen-core = { path = "../lumen-core" }
+lumen-store = { path = "../lumen-store" }
+rayon = "1"
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"

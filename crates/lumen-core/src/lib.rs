@@ -10,6 +10,7 @@ pub mod photo;
 pub mod ports;
 pub mod processing;
 pub mod rematch;
+pub mod thresholds;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

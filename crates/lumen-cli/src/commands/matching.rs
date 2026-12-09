@@ -5,40 +5,10 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use lumen_core::matching::MatchPolicy;
 use lumen_core::rematch::rematch;
+use lumen_core::thresholds::provisional_defaults;
 
 use super::open_project;
 use crate::cli::MatchArgs;
-
-/// Default thresholds `(t_high, t_low, margin)`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Defaults {
-    pub t_high: f32,
-    pub t_low: f32,
-    pub margin: f32,
-}
-
-// TODO(calibration): PROVISIONAL values, not measured. Replace with thresholds
-// calibrated on consented photos (M0 `verify` / the calibration screen).
-const AURAFACE: Defaults = Defaults {
-    t_high: 0.45,
-    t_low: 0.30,
-    margin: 0.06,
-};
-// TODO(calibration): PROVISIONAL, see above.
-const SFACE: Defaults = Defaults {
-    t_high: 0.45,
-    t_low: 0.30,
-    margin: 0.06,
-};
-
-/// Provisional defaults for the project's active model id.
-pub fn provisional_defaults(active_model: Option<&str>) -> Defaults {
-    if active_model.is_some_and(|m| m.to_ascii_lowercase().contains("sface")) {
-        SFACE
-    } else {
-        AURAFACE
-    }
-}
 
 /// Builds the policy from explicit options over the provisional defaults.
 pub fn resolve_policy(
@@ -86,19 +56,6 @@ pub fn run(args: &MatchArgs) -> Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn defaults_are_provisional_per_recognizer() {
-        assert_eq!(
-            provisional_defaults(Some("yunet-2023mar/sface-2021dec/align-v1")),
-            SFACE
-        );
-        assert_eq!(
-            provisional_defaults(Some("yunet-2023mar/auraface-v1-fp16/align-v1")),
-            AURAFACE
-        );
-        assert_eq!(provisional_defaults(None), AURAFACE);
-    }
 
     #[test]
     fn explicit_options_override_individually() {

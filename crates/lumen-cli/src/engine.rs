@@ -15,7 +15,7 @@ pub enum CliEngine {
     Onnx(Box<OnnxFaceEngine>),
     /// Hash-derived fake faces (tests only).
     #[cfg(feature = "test-engine")]
-    Deterministic(crate::deterministic::DeterministicEngine),
+    Deterministic(lumen_core::testing::deterministic::DeterministicEngine),
 }
 
 impl CliEngine {
@@ -75,7 +75,7 @@ pub fn build_engine(args: &EngineArgs) -> Result<CliEngine> {
     #[cfg(feature = "test-engine")]
     if args.engine == crate::cli::EngineKind::Deterministic {
         return Ok(CliEngine::Deterministic(
-            crate::deterministic::DeterministicEngine::from_env(),
+            lumen_core::testing::deterministic::DeterministicEngine::from_env(),
         ));
     }
     let models_dir = resolve_models_dir(args.models.as_deref());

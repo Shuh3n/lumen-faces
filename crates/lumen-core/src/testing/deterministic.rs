@@ -1,14 +1,14 @@
-//! Deterministic fake engine for the chaos and CLI tests (feature `test-engine`).
+//! Deterministic fake engine for the chaos, CLI and app-service tests.
 //!
 //! Derives 0-3 faces, their boxes and embeddings from a BLAKE3 hash of the decoded
 //! pixels: no ONNX, same output on every run, different images give different faces.
 
 use std::time::Duration;
 
-use lumen_core::face::{
+use crate::face::{
     AnalyzedFace, BoundingBox, Detection, Embedding, FaceQuality, Landmarks, MIN_FACE_PX,
 };
-use lumen_core::ports::{DecodedImage, EngineError, FaceEngine};
+use crate::ports::{DecodedImage, EngineError, FaceEngine};
 
 /// Model id stored per face.
 pub const MODEL_ID: &str = "deterministic-v1";
@@ -27,6 +27,11 @@ pub struct DeterministicEngine {
 }
 
 impl DeterministicEngine {
+    /// Engine that sleeps `delay` per image, so a run lasts long enough to be paused or killed.
+    pub fn with_delay(delay: Duration) -> Self {
+        Self { delay }
+    }
+
     /// Reads the optional delay from [`DELAY_ENV`].
     pub fn from_env() -> Self {
         let millis = std::env::var(DELAY_ENV)

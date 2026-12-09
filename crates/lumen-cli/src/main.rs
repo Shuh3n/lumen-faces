@@ -2,8 +2,6 @@
 
 mod cli;
 mod commands;
-#[cfg(feature = "test-engine")]
-mod deterministic;
 mod engine;
 mod progress;
 
