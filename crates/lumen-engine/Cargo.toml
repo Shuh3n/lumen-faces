@@ -1,0 +1,23 @@
+[package]
+name = "lumen-engine"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Lumen Faces ONNX adapter: FaceEngine (YuNet + AuraFace/SFace) and PhotoDecoder (JPEG/PNG)"
+
+[dependencies]
+lumen-core = { path = "../lumen-core" }
+thiserror = "2"
+ort = { version = "=2.0.0-rc.15", features = ["directml"] }
+fast_image_resize = "6"
+jpeg-decoder = { version = "0.3", default-features = false }
+zune-jpeg = "0.5"
+zune-core = "0.5"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]
+clap = { version = "4", features = ["derive"] }
+rand = "0.9"
+tempfile = "3"
+# Used to generate JPEG/PNG fixtures and the synthetic benchmark set.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
