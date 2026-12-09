@@ -93,3 +93,12 @@ pub(crate) const HISTORY_INSERT: &str = "INSERT INTO assignment_history(face_id,
 pub(crate) const HISTORY_GET: &str =
     "SELECT id, old_source, old_person_id, new_source, new_person_id, at
      FROM assignment_history WHERE face_id = ?1 ORDER BY id";
+
+// ---- summaries
+pub(crate) const DECISION_COUNTS: &str = "SELECT source, COUNT(*) FROM assignments GROUP BY source";
+pub(crate) const PERSON_PHOTO_COUNTS: &str = "SELECT p.id, p.name, p.group_label,
+       (SELECT COUNT(DISTINCT f.photo_id) FROM assignments a JOIN faces f ON f.id = a.face_id
+         WHERE a.person_id = p.id AND a.source = 'auto'),
+       (SELECT COUNT(DISTINCT f.photo_id) FROM assignments a JOIN faces f ON f.id = a.face_id
+         WHERE a.person_id = p.id AND a.source = 'manual')
+     FROM people p ORDER BY p.id";

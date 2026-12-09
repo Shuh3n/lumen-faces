@@ -630,3 +630,106 @@ fn backup_now_keeps_the_last_three_and_they_are_valid_databases() {
     let restored = Project::open(&dir.path().join("restored.lumen")).expect("open restored");
     assert_eq!(restored.store().people().expect("people").len(), 5);
 }
+
+// -------------------------------------------------------- summaries (CLI)
+
+#[test]
+fn decision_counts_and_per_person_photo_counts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project = new_project(&dir, "s.lumen");
+    let store = project.store();
+    let (_, ids) = seed(store, 4);
+    run(&project, &FakeDecoder::new());
+    let a = store.add_person("Ana", None).expect("person");
+    let b = store.add_person("Beto", None).expect("person");
+    let face_of = |i: usize| store.faces_of_photo(ids[i]).expect("faces")[0].id;
+
+    store
+        .set_manual_decision(face_of(0), Some(a))
+        .expect("manual");
+    store.set_manual_decision(face_of(1), None).expect("reject");
+    store
+        .save_decisions(vec![
+            (
+                face_of(2),
+                MatchDecision::Auto {
+                    person: a,
+                    score: 0.9,
+                },
+            ),
+            (
+                face_of(3),
+                MatchDecision::Review {
+                    candidates: vec![(a, 0.5), (b, 0.4)],
+                },
+            ),
+        ])
+        .expect("decisions");
+
+    let counts = store.decision_counts().expect("counts");
+    assert_eq!(
+        (
+            counts.auto,
+            counts.review,
+            counts.unknown,
+            counts.manual,
+            counts.rejected
+        ),
+        (1, 1, 0, 1, 1)
+    );
+
+    let people = store.person_photo_counts().expect("people");
+    assert_eq!(people.len(), 2);
+    assert_eq!(
+        (
+            people[0].person.id,
+            people[0].auto_photos,
+            people[0].manual_photos
+        ),
+        (a, 1, 1)
+    );
+    assert_eq!(
+        (
+            people[1].person.id,
+            people[1].auto_photos,
+            people[1].manual_photos
+        ),
+        (b, 0, 0)
+    );
+}
+
+#[test]
+fn per_person_photo_counts_count_photos_not_faces() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project = new_project(&dir, "s.lumen");
+    let store = project.store();
+    let (_, ids) = seed(store, 1);
+    store.claim_next(None, 1).expect("claim");
+    store
+        .complete(
+            ids[0],
+            vec![face(&[1.0, 0.0], 100.0), face(&[0.9, 0.1], 100.0)],
+            "m",
+        )
+        .expect("complete");
+    let a = store.add_person("Ana", None).expect("person");
+    let faces = store.faces_of_photo(ids[0]).expect("faces");
+    let decisions = faces
+        .iter()
+        .map(|f| {
+            (
+                f.id,
+                MatchDecision::Auto {
+                    person: a,
+                    score: 0.9,
+                },
+            )
+        })
+        .collect();
+    store.save_decisions(decisions).expect("decisions");
+    let people = store.person_photo_counts().expect("people");
+    assert_eq!(
+        people[0].auto_photos, 1,
+        "two faces of one photo = one photo"
+    );
+}

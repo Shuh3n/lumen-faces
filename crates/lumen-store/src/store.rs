@@ -126,6 +126,32 @@ pub struct Person {
     pub group: Option<String>,
 }
 
+/// How many faces hold each kind of decision.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DecisionCounts {
+    /// Confident automatic matches.
+    pub auto: usize,
+    /// Waiting for a human.
+    pub review: usize,
+    /// No plausible match.
+    pub unknown: usize,
+    /// Assigned by a human.
+    pub manual: usize,
+    /// Rejected by a human.
+    pub rejected: usize,
+}
+
+/// A person with the number of photos assigned to them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonPhotos {
+    /// The person.
+    pub person: Person,
+    /// Photos with at least one automatically assigned face of this person.
+    pub auto_photos: usize,
+    /// Photos with at least one manually assigned face of this person.
+    pub manual_photos: usize,
+}
+
 /// A persisted face.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FaceRecord {
@@ -560,6 +586,55 @@ impl SqliteStore {
             .map_err(db("list people"))?
             .collect::<Result<_, _>>()
             .map_err(db("read people"))
+        })
+    }
+
+    /// Number of faces per decision kind.
+    pub fn decision_counts(&self) -> Result<DecisionCounts, StoreError> {
+        self.read(|conn| {
+            let mut stmt = conn
+                .prepare(q::DECISION_COUNTS)
+                .map_err(db("count decisions"))?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+                .map_err(db("count decisions"))?;
+            let mut c = DecisionCounts::default();
+            for row in rows {
+                let (source, n) = row.map_err(db("read decision counts"))?;
+                let n = usize::try_from(n).unwrap_or(0);
+                match AssignmentSource::parse(&source)? {
+                    AssignmentSource::Auto => c.auto = n,
+                    AssignmentSource::Review => c.review = n,
+                    AssignmentSource::Unknown => c.unknown = n,
+                    AssignmentSource::Manual => c.manual = n,
+                    AssignmentSource::Rejected => c.rejected = n,
+                }
+            }
+            Ok(c)
+        })
+    }
+
+    /// Every person with their automatic and manual photo counts, by id.
+    pub fn person_photo_counts(&self) -> Result<Vec<PersonPhotos>, StoreError> {
+        self.read(|conn| {
+            let mut stmt = conn
+                .prepare(q::PERSON_PHOTO_COUNTS)
+                .map_err(db("count person photos"))?;
+            stmt.query_map([], |r| {
+                let count = |i| r.get::<_, i64>(i).map(|n| usize::try_from(n).unwrap_or(0));
+                Ok(PersonPhotos {
+                    person: Person {
+                        id: PersonId(r.get(0)?),
+                        name: r.get(1)?,
+                        group: r.get(2)?,
+                    },
+                    auto_photos: count(3)?,
+                    manual_photos: count(4)?,
+                })
+            })
+            .map_err(db("count person photos"))?
+            .collect::<Result<_, _>>()
+            .map_err(db("read person photo counts"))
         })
     }
 

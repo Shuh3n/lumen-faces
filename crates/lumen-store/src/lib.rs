@@ -13,6 +13,6 @@ mod store;
 pub use error::ProjectError;
 pub use project::Project;
 pub use store::{
-    Assignment, AssignmentSource, FaceRecord, HistoryEntry, LibraryRoot, Person, ScanOutcome,
-    SqliteStore,
+    Assignment, AssignmentSource, DecisionCounts, FaceRecord, HistoryEntry, LibraryRoot, Person,
+    PersonPhotos, ScanOutcome, SqliteStore,
 };
