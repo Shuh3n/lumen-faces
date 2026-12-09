@@ -1,0 +1,18 @@
+# Rust
+/target/
+
+# ONNX models are fetched by scripts, never committed (see models.sha256)
+/models/*.onnx
+
+# Node
+node_modules/
+dist/
+
+# Local test data (may contain real faces: never commit)
+/testdata/private/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
