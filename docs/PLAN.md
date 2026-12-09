@@ -11,7 +11,8 @@ Lumen Faces is an offline Windows desktop app that sorts event photos by person.
 1. **M0 spike:** prove ONNX Runtime + DirectML runs SCRFD + ArcFace on the RX 6500 XT. Go/no-go for the stack.
 2. **M1 core CLI:** enrollment, scan, resumable processing queue, matching, SQLite. No UI yet. Chaos test passing.
 3. **M2–M4 app:** Tauri shell, then review, then export.
-4. **M5–M6:** hardening and installer, tested on 2–3 other PCs.
+4. **M5–M6:** hardening and a one-click `LumenFaces-setup.exe`, tested on 2–3 other PCs.
+5. **M7:** Astro download page with one big "Download for Windows" button (can run in parallel).
 
 ---
 
@@ -25,6 +26,8 @@ Lumen Faces is an offline Windows desktop app that sorts event photos by person.
 | Auto-match + human review queue | Cloud sync, accounts, multi-user editing |
 | Export per person: folder, collage, zip | Sending via WhatsApp / email (manual for now) |
 | 100% offline, models bundled | Auto-updater |
+| One-click setup `.exe` + download website (Astro) | Microsoft Store / winget listing |
+| UI in Spanish and English | Other languages (i18n-ready, added later) |
 
 **Target volume (assumed, confirm):** ~100–300 people, ~2,000–10,000 photos per event.
 
@@ -47,6 +50,11 @@ Lumen Faces is an offline Windows desktop app that sorts event photos by person.
 | Frontend | React + TypeScript + Vite | Team already knows TS |
 | UI state | TanStack Query (backend data) + Zustand (UI-only state) | Backend owns truth; UI is a view |
 | UI kit | Tailwind + shadcn/ui | Fast, accessible components |
+| i18n | `react-i18next` | Spanish + English from day one |
+| Installer | Tauri NSIS bundler | One setup `.exe`, per-user, no admin |
+| Download site | **Astro** (static) | Zero-JS-by-default, fast, free hosting |
+| Workspace tooling | Cargo workspace + pnpm workspace (`ui/`, `site/`) | One repo, shared lint/format config |
+| CI / releases | GitHub Actions + `tauri-action` + GitHub Releases | Tag → tested installer published |
 
 > **Verify at M0:** the exact `ort` 2.x version and its DirectML feature flag. `ort` is still in release-candidate, and the docs disagree on the bundled ONNX Runtime version.
 >
@@ -92,8 +100,11 @@ lumen-faces/
     lumen-export/    # Exporter adapter
     lumen-cli/       # dev/debug CLI over lumen-core (M1, also used by chaos tests)
   src-tauri/         # Tauri app (driving adapter)
-  ui/                # React + TS
-  models/            # ONNX models (git-lfs or downloaded by a setup script)
+  ui/                # React + TS (the app UI)
+  site/              # Astro download website
+  models/            # ONNX models: NOT in git; fetched by scripts/fetch-models with SHA-256 check
+  scripts/           # fetch-models, FP16 conversion, release helpers
+  .github/workflows/ # CI: test on every push; build + release on tag
   docs/
 ```
 
@@ -211,7 +222,31 @@ Golden rule: **the database is the source of truth, never memory.** The UI is a 
 
 ---
 
-## 8. UI screens
+## 8. UI
+
+### Simplicity principles (non-negotiable)
+
+Target user: someone who barely uses a computer. Every screen must pass the **"grandma test"**: she finishes the task without asking anyone.
+
+| Principle | Rule |
+|---|---|
+| 3-step flow | Home shows only **1. People → 2. Photos → 3. Results**, with a check mark on each completed step. Everything else lives inside these steps |
+| One primary action per screen | One big colored button. Secondary actions are smaller and neutral |
+| Zero jargon | Never show "embedding", "threshold", "EP", "DirectML", "cosine". Say "Sensitivity", "Using your graphics card", "Photos to check" |
+| Smart defaults | Engine, threads, thresholds, and batch sizes are automatic. Calibration and engine options hide under **Advanced options** |
+| Auto-save | No "Save" button anywhere. Every action persists immediately |
+| Drag and drop | Drop a folder on the window to add photos or people |
+| Human errors | Each error says what happened and what to do, in one sentence, with a button that does it ("The USB drive is not connected. Plug it in and press Retry") |
+| Honest progress | "About 4 minutes left · 1,230 of 3,000 photos", never a bare spinner. The progress screen states that closing the app is safe |
+| Forgiving | Undo for every review decision; nothing destructive without confirmation; originals are never modified |
+| Accessible | Text ≥16 px, high contrast, full keyboard support, click targets ≥44 px |
+| Language | Spanish and English via `react-i18next`; follows the Windows language; switchable in Settings. All copy lives in translation files from day one |
+| First run | Optional sample project with **synthetic (AI-generated) faces** to try the whole flow in 2 minutes. No real people in demo data |
+| Silent setup | The first-launch GPU benchmark runs in the background (<10 s) and never blocks the user |
+
+### Screens
+
+Screens map to the 3-step flow: People = step 1; Library = step 2; Review, Gallery, and Export = step 3. Calibration and engine options live under Advanced options.
 
 | # | Screen | Key elements |
 |---|---|---|
@@ -271,16 +306,19 @@ enrollment/
 
 | Milestone | Deliverable | Done when |
 |---|---|---|
-| **M0 Spike** | CLI loads both models via `ort` + DirectML on the RX 6500 XT and embeds faces from one photo | Speed measured; GPU vs CPU compared; go/no-go recorded |
+| **M0 Spike** | CLI loads both models via `ort` + DirectML on the RX 6500 XT and embeds faces from one photo. Also convert ArcFace to FP16 and compare | Speed measured; GPU vs CPU compared; FP16 vs FP32 embeddings cos-sim ≥ 0.99 (else keep FP32); go/no-go recorded |
 | **M1 Core CLI** | `lumen-core`, `lumen-engine`, `lumen-store`, `lumen-cli`: enroll, scan, process, match | Chaos test green; resume works after kill -9 |
 | **M2 App shell** | Tauri + React: Projects, People, Library with live progress and pause/resume | Process a folder from the UI end-to-end |
 | **M3 Review** | Review queue, calibration, gallery, undo | Ambiguous faces resolvable by keyboard only |
 | **M4 Export** | Folders (hardlinks), collages, zips; resumable | Export survives a mid-run kill |
 | **M5 Hardening** | Device-lost recovery, single instance, backups, missing drives, purge, diagnostics | Every row of the robustness table has a test |
-| **M6 Packaging** | NSIS installer (per-user, no admin), offline WebView2 bootstrapper, models bundled | Installs and runs on: Intel iGPU laptop, NVIDIA PC, CPU-only PC |
-| **Post-v1** | Unknown-face clustering, HEIC, tiled detection for tiny faces, Windows ML EP, sidecar inference process | — |
+| **M6 Packaging** | `LumenFaces-setup.exe` (per-user, no admin, ES/EN installer, desktop shortcut), WebView2 bootstrapper, models bundled; CI release on tag | Installs and runs on: Intel iGPU laptop, NVIDIA PC, CPU-only PC. A non-technical tester installs it unaided |
+| **M7 Download site** | Astro one-pager in `site/` linking to the latest release; SmartScreen guide; checksum | A non-technical tester goes from the URL to the open app unaided |
+| **Post-v1** | Unknown-face clustering, HEIC, tiled detection for tiny faces, Windows ML EP, sidecar inference process, code signing | — |
 
-**Minimum for the camp:** M0–M4. M5–M6 make it shareable with other teams.
+**Minimum for the camp:** M0–M4, run from a dev build on the organizer's PC. M5–M7 make it shareable with other people.
+
+> M7 does not depend on M1–M5: the site can be built in parallel by whoever is strongest in TypeScript, with a placeholder button until the first release exists.
 
 ---
 
@@ -291,19 +329,75 @@ enrollment/
 | `ort` 2.x is still RC; API churn | Build breaks | Pin the exact version at M0; wrap behind `FaceEngine` |
 | DirectML quirks on a specific driver | Slow or crashing GPU path | Benchmark + automatic CPU fallback |
 | Small / blurred faces in group shots | Low recall | Review queue; tiled detection post-v1 |
-| Unsigned exe → SmartScreen warning | Teammates scared off | Document "More info → Run anyway", or buy a code-signing cert |
+| Unsigned exe → browser + SmartScreen warnings | Non-technical users give up at the warning | Screenshot guide on the site now; free OSS signing before wide sharing (section 14) |
+| Installer too heavy | Slow downloads on mobile data | FP16 model (~halves size); measure a smaller model in M0 as a fallback |
+| Antivirus false positive on the installer | Download blocked | Standard NSIS (no custom packers), signing, submit false-positive reports to vendors if it happens |
 | Team is new to Rust | Slower M1 | Keep Rust in `lumen-core`/adapters, keep the UI in TS, keep the command surface small and typed |
 | Camp date before M4 | No app at the event | Not a blocker: capture enrollment with the protocol; process afterwards |
 
 ---
 
-## 14. Open decisions
+## 14. Distribution and download site
+
+**Yes, it ships as a single `.exe`.** Tauri's NSIS bundler produces one file, `LumenFaces-setup.exe`. The user double-clicks it, clicks Install, and gets a desktop shortcut. No admin rights, no Python, nothing to configure.
+
+| Topic | Decision |
+|---|---|
+| Format | NSIS setup `.exe`, per-user install (`installMode: currentUser`), so there is no admin prompt |
+| Installer language | Spanish + English, auto-selected from the Windows language |
+| WebView2 | Preinstalled on Windows 11 and on up-to-date Windows 10. Use `embedBootstrapper` (~2 MB) as a safety net; `offlineInstaller` (~130 MB extra) only if offline installs become a requirement |
+| Size target | **~100–120 MB.** Most of it is the ArcFace model: ship it as FP16 (~85 MB instead of ~170 MB) if the M0 golden tests show no accuracy loss. Fallback: a smaller mobile model, decided by measurement, not by guess |
+| Portable zip | Secondary option for USB sharing: `LumenFaces-portable.zip` (exe + DLLs + models). Not the default, because zips confuse non-technical users |
+| Why not a self-contained portable exe | ONNX Runtime, DirectML, and the models must exist as files. Embedding and self-extracting them adds complexity and triggers antivirus heuristics. The installer *is* the one file the user handles |
+| Uninstall | Standard Windows "Apps" uninstall. Projects and photos are never touched |
+| Updates | No auto-updater (offline by design). The site always serves the latest version; the app shows its version in Settings |
+| Requirements | Windows 10/11 64-bit, 8 GB RAM recommended, ~1 GB free disk plus space for exports |
+
+### Code signing (the biggest UX risk for this audience)
+
+An unsigned `.exe` downloaded from the web triggers the browser's "uncommon download" warning and then Windows SmartScreen ("Windows protected your PC"). For people who barely use a computer, that screen is where they give up.
+
+| Option | Cost | Notes |
+|---|---|---|
+| Free open-source signing program (e.g. SignPath Foundation) | Free | Repo must be open source and accepted into the program |
+| Cloud signing service (e.g. Azure Trusted Signing) | Monthly fee | Verify the current name and eligibility for your country/entity first |
+| Classic OV certificate | Yearly fee | Needs a hardware token / HSM; SmartScreen reputation still builds over time |
+| No signing | Free | The site must show a 2-screenshot guide: "More info" → "Run anyway" |
+
+**Decision:** for the camp, ship unsigned with the guide. Pursue free OSS signing before sharing widely.
+
+### Download site (`site/`, Astro)
+
+- Static Astro site, Spanish first and i18n-ready, hosted for free on GitHub Pages or Cloudflare Pages.
+- The `.exe` is attached to **GitHub Releases**: static hosts cap file sizes, and Releases allow up to 2 GB per file. Publish a version-less asset name, so the button points to the stable URL `…/releases/latest/download/LumenFaces-setup.exe`, which always serves the newest version.
+- No analytics and no cookies, so there is no cookie banner.
+- Publish the SHA-256 checksum next to the button.
+
+One page, in this order:
+
+1. **Hero:** one sentence + one giant "Descargar para Windows" button (version and size under it).
+2. **3 steps with screenshots:** Download → Install → Open.
+3. **SmartScreen guide** (only while unsigned).
+4. **Privacy promise:** "Your photos never leave your computer."
+5. **≤60 s video/GIF** of the full flow.
+6. **Requirements + FAQ.**
+7. Visitors on macOS/phones see a friendly "Windows only for now" instead of the button.
+
+### Release pipeline (CI)
+
+Pushing a tag `vX.Y.Z` triggers GitHub Actions on `windows-latest`. It runs all tests, builds the installer with `tauri-action`, and attaches `LumenFaces-setup.exe` + checksum to a GitHub Release. The release event also rebuilds the site, so the version text stays in sync.
+
+---
+
+## 15. Open decisions
 
 - [ ] Camp date (drives scope cut).
 - [ ] Real volume: people and photos.
 - [ ] Who captures enrollment photos, and with which device.
 - [ ] Collage layout(s) wanted.
-- [ ] Code signing: yes / no.
+- [ ] Code signing route (see section 14).
+- [ ] Public repo (enables free OSS signing) or private.
+- [ ] Domain for the download site, or the free `*.pages.dev` / `*.github.io` subdomain.
 
 ## Next step
 
