@@ -1,0 +1,49 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { api, pickFolder } from "../../api";
+import { toUserError, type UserError } from "../../lib/errors";
+import { isBusy, useJobStore } from "../../state/job-store";
+import { refreshSummary } from "../../state/queries";
+import { PeopleStepView } from "./PeopleStepView";
+
+export function PeopleStep({ peopleCount }: { peopleCount: number }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const job = useJobStore();
+  const [commandError, setCommandError] = useState<UserError | null>(null);
+
+  const enrolling = job.activeJob === "enroll";
+  const jobError = job.error?.job === "enroll" ? job.error.error : null;
+
+  async function choose() {
+    const folder = await pickFolder(t("people.pickTitle"));
+    if (!folder) return;
+    setCommandError(null);
+    job.dispatch({ type: "job-started", job: "enroll" });
+    try {
+      await api.enrollFolder(folder);
+    } catch (error) {
+      job.dispatch({ type: "job-ended", job: "enroll" });
+      setCommandError(toUserError(error));
+      void refreshSummary(client);
+    }
+  }
+
+  return (
+    <PeopleStepView
+      peopleCount={peopleCount}
+      busy={isBusy(job) && !enrolling}
+      enrolling={enrolling}
+      progress={job.enroll}
+      results={job.enrollResult}
+      error={commandError ?? jobError}
+      onChoose={() => void choose()}
+      onDismissError={() => {
+        setCommandError(null);
+        job.dispatch({ type: "dismiss-error" });
+      }}
+    />
+  );
+}

@@ -1,0 +1,93 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { api, pickFolder, type ProjectSummary } from "../../api";
+import { toUserError, type UserError } from "../../lib/errors";
+import { useJobStore } from "../../state/job-store";
+import { refreshSummary } from "../../state/queries";
+import { engineOptionsFor, useSettingsStore } from "../../state/settings-store";
+import { PhotosStepView } from "./PhotosStepView";
+
+export function PhotosStep({ summary }: { summary: ProjectSummary }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const job = useJobStore();
+  const engine = useSettingsStore((s) => s.engine);
+  const [commandError, setCommandError] = useState<UserError | null>(null);
+  const lastAttempt = useRef<(() => void) | null>(null);
+
+  const scanning = job.activeJob === "scan";
+  const jobError =
+    job.error && (job.error.job === "scan" || job.error.job === "process") ? job.error.error : null;
+  // Pause/resume/stop only exist while a run does; any other job blocks this step.
+  const busyOther = job.activeJob === "enroll" || job.activeJob === "match";
+
+  /** Runs a command that starts or controls a job; failures become a sentence, never a crash. */
+  async function attempt(action: () => Promise<unknown>, startedJob?: "scan" | "process") {
+    lastAttempt.current = () => void attempt(action, startedJob);
+    setCommandError(null);
+    if (startedJob) job.dispatch({ type: "job-started", job: startedJob });
+    try {
+      await action();
+    } catch (error) {
+      if (startedJob) job.dispatch({ type: "job-ended", job: startedJob });
+      if (startedJob === "process") job.dispatch({ type: "process-state", payload: { state: "idle" } });
+      setCommandError(toUserError(error));
+      void refreshSummary(client);
+    }
+  }
+
+  const addFolder = async () => {
+    const folder = await pickFolder(t("photos.pickTitle"));
+    if (!folder) return;
+    await attempt(async () => {
+      await api.addRoot(folder);
+      await refreshSummary(client);
+      await api.scan();
+    }, "scan");
+  };
+
+  const start = () => void attempt(() => api.startProcessing(engineOptionsFor(engine)), "process");
+  const rescan = () => void attempt(() => api.scan(), "scan");
+
+  const remap = async (id: number) => {
+    const folder = await pickFolder(t("photos.remapTitle"));
+    if (!folder) return;
+    await attempt(async () => {
+      await api.remapRoot(id, folder);
+      await refreshSummary(client);
+      await api.scan();
+    }, "scan");
+  };
+
+  return (
+    <PhotosStepView
+      roots={summary.roots}
+      counts={summary.counts}
+      peopleCount={summary.peopleCount}
+      busy={busyOther}
+      isScanning={scanning}
+      scan={job.scan}
+      scanResult={job.scanResult}
+      runState={job.runState}
+      progress={job.process}
+      engine={job.engine}
+      fellBack={job.fellBack}
+      processResult={job.processResult}
+      error={commandError ?? jobError}
+      onAddFolder={() => void addFolder()}
+      onRemapRoot={(id) => void remap(id)}
+      onStart={start}
+      onPause={() => void attempt(() => api.pauseProcessing())}
+      onResume={() => void attempt(() => api.resumeProcessing())}
+      onStop={() => void attempt(() => api.stopProcessing())}
+      onRescan={rescan}
+      onRetry={commandError ? (lastAttempt.current ?? rescan) : job.error?.job === "process" ? start : rescan}
+      onDismissError={() => {
+        setCommandError(null);
+        job.dispatch({ type: "dismiss-error" });
+      }}
+    />
+  );
+}

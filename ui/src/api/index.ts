@@ -1,19 +1,36 @@
 // Thin wrapper over the generated bindings: commands resolve with their data or reject
 // with an `ApiError` (stable `code` + a plain-language `message`).
-import { type AppError, commands, events } from "../bindings";
+//
+// The rest of the UI only ever imports `api` and `events` from here. In a plain browser
+// during development, `installBackend` swaps in the fake backend (see ../mock).
+import { type AppError, commands, events as realEvents } from "../bindings";
 
 export type {
   AppError,
+  Decisions,
+  EngineFallback,
   EngineOptions,
+  EnginePreference,
+  EngineReady,
+  EnrolledPerson,
+  EnrollFinished,
+  EnrollProgress,
+  JobError,
   JobKind,
   MatchSummary,
   PhotoCounts,
+  PhotoFeedback,
+  PhotoResult,
+  ProcessFinished,
+  ProcessProgress,
+  ProcessState,
   ProjectSummary,
   RecentProject,
   RootInfo,
   RunStateDto,
+  ScanFinished,
+  ScanProgress,
 } from "../bindings";
-export { events };
 
 export class ApiError extends Error {
   readonly code: string;
@@ -33,7 +50,7 @@ export async function unwrap<T>(call: Promise<Outcome<T>>): Promise<T> {
   throw new ApiError(outcome.error);
 }
 
-export const api = {
+const realApi = {
   createProject: (dir: string) => unwrap(commands.createProject(dir)),
   openProject: (dir: string) => unwrap(commands.openProject(dir)),
   closeProject: () => unwrap(commands.closeProject()),
@@ -53,3 +70,41 @@ export const api = {
   currentJob: () => unwrap(commands.currentJob()),
   runMatch: () => unwrap(commands.runMatch()),
 };
+
+export type Api = typeof realApi;
+/** The part of each generated event the UI uses. */
+export type Events = { [K in keyof typeof realEvents]: Pick<(typeof realEvents)[K], "listen"> };
+
+export interface Backend {
+  api: Api;
+  events: Events;
+  /** Folder picker; `null` when the person cancels. */
+  pickFolder: (title: string) => Promise<string | null>;
+}
+
+let override: Backend | null = null;
+
+/** Replaces the real backend. Only the dev-time browser mock calls this. */
+export function installBackend(backend: Backend | null): void {
+  override = backend;
+}
+
+function delegate<T extends object>(current: () => T): T {
+  return new Proxy({} as T, { get: (_target, key) => Reflect.get(current(), key) });
+}
+
+export const api: Api = delegate(() => override?.api ?? realApi);
+export const events: Events = delegate(() => override?.events ?? realEvents);
+
+/** Opens the system folder picker. Resolves with the chosen path, or `null` on cancel. */
+export async function pickFolder(title: string): Promise<string | null> {
+  if (override) return override.pickFolder(title);
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const chosen = await open({ directory: true, multiple: false, title });
+  return typeof chosen === "string" ? chosen : null;
+}
+
+/** True inside the Tauri window; false in a plain browser. */
+export function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}

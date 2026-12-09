@@ -1,0 +1,35 @@
+import { type QueryClient, useQuery } from "@tanstack/react-query";
+
+import { api, ApiError, type ProjectSummary } from "../api";
+
+export const queryKeys = {
+  summary: ["project-summary"] as const,
+  recent: ["recent-projects"] as const,
+};
+
+/** `null` means "no project is open". Any other failure is a real error. */
+async function fetchSummary(): Promise<ProjectSummary | null> {
+  try {
+    return await api.projectSummary();
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "no_project") return null;
+    throw error;
+  }
+}
+
+export function useProjectSummary() {
+  return useQuery({ queryKey: queryKeys.summary, queryFn: fetchSummary, retry: false, staleTime: Infinity });
+}
+
+export function useRecentProjects() {
+  return useQuery({ queryKey: queryKeys.recent, queryFn: api.recentProjects, retry: false });
+}
+
+export function setOpenProject(client: QueryClient, summary: ProjectSummary | null): void {
+  client.setQueryData(queryKeys.summary, summary);
+  void client.invalidateQueries({ queryKey: queryKeys.recent });
+}
+
+export function refreshSummary(client: QueryClient): Promise<void> {
+  return client.invalidateQueries({ queryKey: queryKeys.summary });
+}

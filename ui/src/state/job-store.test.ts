@@ -1,0 +1,173 @@
+import { describe, expect, it } from "vitest";
+
+import { initialJobState, type JobEvent, type JobState, reduceJob } from "./job-store";
+
+const run = (events: JobEvent[], from: JobState = initialJobState): JobState =>
+  events.reduce(reduceJob, from);
+
+const counts = { pending: 0, processing: 0, done: 3, failed: 0, missing: 0, unsupported: 0, total: 3 };
+
+describe("reduceJob", () => {
+  it("marks a job active as soon as the person starts it, clearing old results", () => {
+    const before = run([
+      { type: "job-error", payload: { job: "scan", error: { code: "x", message: "old" } } },
+    ]);
+    const state = reduceJob(before, { type: "job-started", job: "scan" });
+    expect(state.activeJob).toBe("scan");
+    expect(state.error).toBeNull();
+  });
+
+  it("tracks scan progress and finishes the job", () => {
+    const state = run([
+      { type: "job-started", job: "scan" },
+      { type: "scan-progress", payload: { found: 10, hashed: 4 } },
+    ]);
+    expect(state.scan).toEqual({ found: 10, hashed: 4 });
+    const done = reduceJob(state, {
+      type: "scan-finished",
+      payload: {
+        inserted: 10, unchanged: 0, moved: 0, reappeared: 0, missing: 0,
+        files: 10, unreadable: 0, unavailableRoots: [],
+      },
+    });
+    expect(done.activeJob).toBeNull();
+    expect(done.scan).toBeNull();
+    expect(done.scanResult?.inserted).toBe(10);
+  });
+
+  it("tracks enrollment progress and keeps the per-person results", () => {
+    const state = run([
+      { type: "job-started", job: "enroll" },
+      { type: "enroll-progress", payload: { person: "Ana", done: 1, total: 4 } },
+    ]);
+    expect(state.enroll).toEqual({ person: "Ana", done: 1, total: 4 });
+    const done = reduceJob(state, {
+      type: "enroll-finished",
+      payload: { people: [{ name: "Ana", accepted: 3, outcome: "enrolled", feedback: [] }] },
+    });
+    expect(done.activeJob).toBeNull();
+    expect(done.enroll).toBeNull();
+    expect(done.enrollResult).toHaveLength(1);
+  });
+
+  it("follows the processing run state and progress", () => {
+    const state = run([
+      { type: "job-started", job: "process" },
+      { type: "process-state", payload: { state: "running" } },
+      { type: "process-progress", payload: { processed: 5, total: 10, failed: 1 } },
+    ]);
+    expect(state.runState).toBe("running");
+    expect(state.activeJob).toBe("process");
+    expect(state.process).toMatchObject({ processed: 5, total: 10, failed: 1 });
+
+    const paused = reduceJob(state, { type: "process-state", payload: { state: "paused" } });
+    expect(paused.runState).toBe("paused");
+    expect(paused.activeJob).toBe("process");
+  });
+
+  it("goes back to idle when processing finishes and remembers how it ended", () => {
+    const state = run([
+      { type: "process-state", payload: { state: "running" } },
+      { type: "process-progress", payload: { processed: 3, total: 3, failed: 0 } },
+      { type: "process-state", payload: { state: "idle" } },
+      { type: "process-finished", payload: { counts, stoppedEarly: false } },
+    ]);
+    expect(state.runState).toBe("idle");
+    expect(state.activeJob).toBeNull();
+    expect(state.process).toBeNull();
+    expect(state.processResult).toEqual({ counts, stoppedEarly: false });
+  });
+
+  it("ignores a late progress event once the run is idle", () => {
+    const state = run([
+      { type: "process-state", payload: { state: "idle" } },
+      { type: "process-progress", payload: { processed: 3, total: 3, failed: 0 } },
+    ]);
+    expect(state.process).toBeNull();
+    expect(state.activeJob).toBeNull();
+  });
+
+  it("notes which engine is in use and that a fallback happened, without an error", () => {
+    const gpu = run([{ type: "engine-ready", payload: { target: "dml" } }]);
+    expect(gpu.engine).toBe("gpu");
+    expect(gpu.fellBack).toBe(false);
+
+    const fallback = reduceJob(gpu, { type: "engine-fallback", payload: { reason: "device lost" } });
+    expect(fallback.engine).toBe("cpu");
+    expect(fallback.fellBack).toBe(true);
+    expect(fallback.error).toBeNull();
+
+    const cpuWithReason = run([
+      { type: "engine-ready", payload: { target: "cpu", fallbackReason: "no gpu" } },
+    ]);
+    expect(cpuWithReason.engine).toBe("cpu");
+    expect(cpuWithReason.fellBack).toBe(true);
+  });
+
+  it("resets engine notes when a new run starts", () => {
+    const state = run([
+      { type: "engine-fallback", payload: { reason: "x" } },
+      { type: "job-started", job: "process" },
+    ]);
+    expect(state.fellBack).toBe(false);
+    expect(state.engine).toBeNull();
+  });
+
+  it("stores a job error, frees the job and returns processing to idle", () => {
+    const state = run([
+      { type: "job-started", job: "process" },
+      { type: "process-state", payload: { state: "running" } },
+      {
+        type: "job-error",
+        payload: { job: "process", error: { code: "engine_failed", message: "The engine could not start." } },
+      },
+    ]);
+    expect(state.error).toEqual({
+      job: "process",
+      error: { code: "engine_failed", message: "The engine could not start." },
+    });
+    expect(state.activeJob).toBeNull();
+    expect(state.runState).toBe("idle");
+  });
+
+  it("keeps another job active when a different job reports an error", () => {
+    const state = run([
+      { type: "job-started", job: "scan" },
+      { type: "job-error", payload: { job: "enroll", error: { code: "x", message: "m" } } },
+    ]);
+    expect(state.activeJob).toBe("scan");
+  });
+
+  it("can dismiss the error", () => {
+    const state = run([
+      { type: "job-error", payload: { job: "scan", error: { code: "x", message: "m" } } },
+      { type: "dismiss-error" },
+    ]);
+    expect(state.error).toBeNull();
+  });
+
+  it("restores a live job after a WebView reload", () => {
+    const state = run([{ type: "hydrate", runState: "running", job: "process" }]);
+    expect(state.activeJob).toBe("process");
+    expect(state.runState).toBe("running");
+
+    const scan = run([{ type: "hydrate", runState: "idle", job: "scan" }]);
+    expect(scan.activeJob).toBe("scan");
+
+    const nothing = run([{ type: "hydrate", runState: "idle", job: null }]);
+    expect(nothing).toEqual(initialJobState);
+  });
+
+  it("treats a paused run as the processing job even without a reported job", () => {
+    const state = run([{ type: "hydrate", runState: "paused", job: null }]);
+    expect(state.activeJob).toBe("process");
+  });
+
+  it("resets everything when the project closes", () => {
+    const state = run([
+      { type: "process-state", payload: { state: "running" } },
+      { type: "reset" },
+    ]);
+    expect(state).toEqual(initialJobState);
+  });
+});

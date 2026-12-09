@@ -1,0 +1,234 @@
+{
+  "app": {
+    "name": "Lumen Faces"
+  },
+  "common": {
+    "cancel": "Cancelar",
+    "retry": "Reintentar",
+    "dismiss": "Cerrar aviso",
+    "close": "Cerrar",
+    "loading": "Cargando…"
+  },
+  "errors": {
+    "busy": "Espera a que termine la tarea actual y vuelve a intentarlo.",
+    "generic": "Algo salió mal. Inténtalo de nuevo.",
+    "chooseAnotherFolder": "Elegir otra carpeta",
+    "heading": "Hay algo que necesita tu atención"
+  },
+  "topBar": {
+    "projectLabel": "Proyecto",
+    "close": "Cerrar proyecto",
+    "settings": "Ajustes",
+    "closeBusy": "Todavía hay una tarea en marcha. Pulsa Detener primero, o espera a que termine."
+  },
+  "projects": {
+    "title": "Te damos la bienvenida a Lumen",
+    "subtitle": "Ordena las fotos de tu evento por persona. Todo se queda en este ordenador; no se envía nada a ningún sitio.",
+    "new": "Proyecto nuevo",
+    "newHint": "Empieza de cero para un evento nuevo",
+    "open": "Abrir proyecto",
+    "openHint": "Continúa uno que ya empezaste",
+    "newFolderHelp": "En la ventana siguiente, elige una carpeta vacía para que Lumen trabaje en ella. Allí mismo puedes crear una carpeta nueva.",
+    "recentTitle": "Proyectos recientes",
+    "recentEmpty": "Los proyectos que abras aparecerán aquí.",
+    "recentMissing": "No se encuentra esta carpeta. Puede que la hayan movido o que su unidad no esté conectada.",
+    "recentOpenLabel": "Abrir {{name}}",
+    "pickNew": "Elige una carpeta para tu proyecto nuevo",
+    "pickOpen": "Elige la carpeta de tu proyecto",
+    "working": "Abriendo tu proyecto…",
+    "consent": {
+      "title": "Antes de empezar",
+      "intro": "Confirma esto para continuar.",
+      "checkbox": "Todas las personas de estas fotos aceptaron que se las reconozca por su cara, no solo que se las fotografíe. En el caso de menores, lo aceptó su madre, padre o tutor.",
+      "note": "Lumen funciona solo en este ordenador. Ninguna foto ni cara sale de él.",
+      "continue": "Continuar",
+      "cancel": "Cancelar"
+    }
+  },
+  "steps": {
+    "stepNumber": "Paso {{n}}",
+    "status": {
+      "done": "Hecho",
+      "inProgress": "En curso",
+      "todo": "Pendiente"
+    },
+    "people": {
+      "title": "Personas",
+      "summaryNone": "Aún no hay personas",
+      "summary_one": "{{count}} persona lista",
+      "summary_other": "{{count}} personas listas"
+    },
+    "photos": {
+      "title": "Fotos",
+      "summaryNone": "Aún no hay fotos",
+      "summary_one": "{{count}} foto revisada",
+      "summary_other": "{{count}} fotos revisadas"
+    },
+    "results": {
+      "title": "Resultados",
+      "summaryNone": "Esperando los primeros pasos",
+      "summary": "{{auto, number}} reconocidas · {{review, number}} por revisar"
+    },
+    "expand": "Mostrar este paso",
+    "collapse": "Ocultar este paso"
+  },
+  "people": {
+    "heading": "¿Quiénes son las personas de tu evento?",
+    "explain": "Haz una carpeta por persona, con unas pocas fotos claras de su cara dentro. Empieza el nombre de cada carpeta con un número y luego el nombre de la persona.",
+    "exampleCaption": "Ejemplo",
+    "exampleTip": "De 3 a 5 fotos por persona. Solo esa persona en cada foto.",
+    "choose": "Elegir la carpeta de personas",
+    "chooseAgain": "Añadir o actualizar personas",
+    "pickTitle": "Elige la carpeta que tiene una carpeta por persona",
+    "countReady_one": "{{count}} persona lista",
+    "countReady_other": "{{count}} personas listas",
+    "working": "Leyendo las fotos de {{person}}…",
+    "progress": "{{done, number}} de {{total, number}} personas",
+    "starting": "Preparando todo…",
+    "resultsTitle": "Lo que encontró Lumen",
+    "outcome": {
+      "enrolled": "Lista",
+      "noUsablePhoto": "Sin foto utilizable",
+      "alreadyEnrolled": "Ya estaba añadida"
+    },
+    "photosUsed_one": "{{count}} foto usada",
+    "photosUsed_other": "{{count}} fotos usadas",
+    "photoIssues": "Fotos por corregir",
+    "feedback": {
+      "noFace": "No se ve ninguna cara",
+      "multipleFaces_one": "Se ve {{count}} cara, pero solo se quiere una",
+      "multipleFaces_other": "Se ven {{count}} caras; solo se quiere una",
+      "multipleFacesNoCount": "Hay más de una cara",
+      "tooSmall": "La cara es demasiado pequeña",
+      "unreadable": "No se pudo abrir la foto"
+    },
+    "hint": {
+      "noFace": "Prueba con una foto donde la cara se vea bien y mire a la cámara.",
+      "multipleFaces": "Usa una foto donde salga solo esta persona.",
+      "tooSmall": "Usa una foto más cercana, para que la cara ocupe más espacio.",
+      "unreadable": "Puede que el archivo esté dañado. Prueba con otra foto."
+    },
+    "fixHowTo": "Para arreglarlo, cambia las fotos de esa carpeta y vuelve a elegir la carpeta de personas.",
+    "emptyResult": "No se encontraron carpetas de personas allí.",
+    "noFolderHint": "¿No sabes cómo hacerlo? Mira el ejemplo de arriba."
+  },
+  "photos": {
+    "heading": "¿Dónde están las fotos del evento?",
+    "explain": "Añade la carpeta con las fotos. Lumen solo las lee. Tus originales nunca se cambian ni se mueven.",
+    "tipPeopleFirst": "Consejo: añade primero a las personas, para que Lumen sepa a quién buscar.",
+    "add": "Añadir una carpeta de fotos",
+    "addAnother": "Añadir otra carpeta",
+    "pickTitle": "Elige una carpeta con fotos",
+    "rootsTitle": "Carpetas de fotos",
+    "connected": "Conectada",
+    "notConnected": "No conectada",
+    "notConnectedHelp": "Vuelve a conectar la unidad, o elige dónde está ahora esta carpeta.",
+    "remap": "Elegir dónde está ahora",
+    "remapTitle": "Elige el nuevo lugar de esta carpeta",
+    "scanning": "Buscando fotos… {{found, number}} encontradas hasta ahora",
+    "scanDone_one": "Se encontró {{count}} foto nueva.",
+    "scanDone_other": "Se encontraron {{count}} fotos nuevas.",
+    "scanNothingNew": "No hay fotos nuevas.",
+    "scanUnavailable": "Estas carpetas no estaban conectadas y se omitieron: {{names}}.",
+    "inProject_one": "{{count}} foto en este proyecto",
+    "inProject_other": "{{count}} fotos en este proyecto",
+    "find": "Buscar personas en las fotos",
+    "continue": "Seguir buscando personas",
+    "findHint": "Puede tardar un rato. Puedes cerrar la aplicación cuando quieras; continuará donde se quedó.",
+    "starting": "Preparando todo…",
+    "workingTitle": "Buscando personas en tus fotos",
+    "pausedTitle": "En pausa",
+    "stoppingTitle": "Deteniendo…",
+    "pausedHint": "Pulsa Reanudar cuando quieras seguir.",
+    "stoppingHint": "Terminando la foto actual. No se pierde nada.",
+    "progress_one": "{{done, number}} de {{count, number}} foto",
+    "progress_other": "{{done, number}} de {{count, number}} fotos",
+    "speed": "{{rate}} fotos por segundo",
+    "engine": {
+      "gpu": "Usando la tarjeta gráfica",
+      "cpu": "Usando el procesador"
+    },
+    "fallback": "La tarjeta gráfica tuvo un problema, así que Lumen cambió al procesador. Puede ir un poco más lento, pero no se pierde nada.",
+    "pause": "Pausar",
+    "resume": "Reanudar",
+    "stop": "Detener",
+    "safeToClose": "Puedes cerrar la aplicación cuando quieras. No se pierde nada y la próxima vez continuará donde se quedó.",
+    "stopConfirm": {
+      "title": "¿Detener la búsqueda?",
+      "body": "No se pierde nada. Las fotos ya revisadas se quedan guardadas y podrás continuar más tarde desde donde lo dejaste.",
+      "confirm": "Sí, detener",
+      "keepGoing": "No, seguir"
+    },
+    "allDone": "Todas las fotos están revisadas.",
+    "stoppedEarly": "La detuviste antes de terminar. Pulsa “Seguir buscando personas” para revisar el resto.",
+    "problems": {
+      "title_one": "{{count}} foto no se pudo usar",
+      "title_other": "{{count}} fotos no se pudieron usar",
+      "toggle": "¿Qué significa esto?",
+      "failed_one": "{{count}} foto no se pudo leer",
+      "failed_other": "{{count}} fotos no se pudieron leer",
+      "failedWhy": "Puede que el archivo esté dañado. Lumen lo intentó varias veces y siguió adelante.",
+      "unsupported_one": "{{count}} foto tiene un formato que Lumen no puede abrir",
+      "unsupported_other": "{{count}} fotos tienen un formato que Lumen no puede abrir",
+      "unsupportedWhy": "Lumen no puede abrir este tipo de imagen. Tus demás fotos no se ven afectadas.",
+      "missing_one": "{{count}} foto ya no se encuentra",
+      "missing_other": "{{count}} fotos ya no se encuentran",
+      "missingWhy": "El archivo se movió o se borró, o su unidad no está conectada. Conéctala y pulsa Reintentar."
+    },
+    "problemsSoFar_one": "{{count}} foto no se pudo leer hasta ahora",
+    "problemsSoFar_other": "{{count}} fotos no se pudieron leer hasta ahora"
+  },
+  "eta": {
+    "calculating": "Calculando el tiempo que falta…",
+    "lessThanMinute": "Falta menos de un minuto",
+    "minutes_one": "Falta aproximadamente {{count}} minuto",
+    "minutes_other": "Faltan unos {{count}} minutos",
+    "hours_one": "Falta aproximadamente {{count}} hora",
+    "hours_other": "Faltan unas {{count}} horas"
+  },
+  "results": {
+    "heading": "Quién aparece en qué fotos",
+    "explain": "Lumen compara cada cara con las personas que añadiste y las ordena en tres grupos.",
+    "waiting": "Los resultados aparecerán aquí cuando se hayan revisado tus fotos.",
+    "needPeople": "Añade primero a las personas, para que Lumen tenga a quién buscar.",
+    "matching": "Ordenando las caras…",
+    "auto": "Reconocidas",
+    "autoHelp": "Lumen está seguro de estas caras.",
+    "review": "Por revisar",
+    "reviewHelp": "Lumen no está seguro. Conviene que una persona les eche un vistazo.",
+    "unknown": "Desconocidas",
+    "unknownHelp": "Caras de personas que no están en tu lista.",
+    "update": "Actualizar resultados",
+    "updateHelp": "Púlsalo después de añadir personas o fotos.",
+    "soonTitle": "Pronto podrás revisar los resultados",
+    "soonBody": "Pronto podrás mirar aquí cada cara dudosa y después guardar una carpeta de fotos para cada persona.",
+    "updated": "Los resultados están al día."
+  },
+  "settings": {
+    "title": "Ajustes",
+    "language": "Idioma",
+    "advanced": "Opciones avanzadas",
+    "advancedHint": "No hace falta que cambies nada aquí.",
+    "engine": "Velocidad",
+    "engineHelp": "Automático elige la mejor opción para este ordenador.",
+    "engineOptions": {
+      "auto": "Automático (recomendado)",
+      "dml": "Usar la tarjeta gráfica",
+      "cpu": "Usar el procesador"
+    },
+    "engineApplies": "Se aplica la próxima vez que pulses “Buscar personas en las fotos”.",
+    "languages": {
+      "es": "Español",
+      "en": "English"
+    }
+  },
+  "job": {
+    "scan": "buscando fotos",
+    "enroll": "leyendo a las personas",
+    "process": "buscando personas",
+    "match": "ordenando las caras"
+  },
+  "boot": {
+    "loading": "Abriendo Lumen…"
+  }
+}

@@ -1,0 +1,69 @@
+import { useTranslation } from "react-i18next";
+
+import type { EnginePreference } from "../../api";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../components/ui/collapsible";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
+import { RadioGroup, RadioItem } from "../../components/ui/radio-group";
+import { setLanguage } from "../../i18n";
+import { type Language, LANGUAGES } from "../../i18n/language";
+import { useSettingsStore } from "../../state/settings-store";
+
+const ENGINES: readonly EnginePreference[] = ["auto", "dml", "cpu"];
+
+export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { t, i18n } = useTranslation();
+  const engine = useSettingsStore((s) => s.engine);
+  const setEngine = useSettingsStore((s) => s.setEngine);
+  const language: Language = i18n.language.startsWith("es") ? "es" : "en";
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent closeLabel={t("common.close")} aria-describedby={undefined}>
+        <DialogTitle>{t("settings.title")}</DialogTitle>
+        <DialogDescription className="sr-only">{t("settings.title")}</DialogDescription>
+
+        <div className="mt-6 space-y-8">
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-lg font-bold">{t("settings.language")}</legend>
+            <RadioGroup value={language} onValueChange={(value) => void setLanguage(value as Language)} aria-label={t("settings.language")}>
+              {LANGUAGES.map((code) => (
+                <Choice key={code} id={`lang-${code}`} value={code} label={t(`settings.languages.${code}`)} />
+              ))}
+            </RadioGroup>
+          </fieldset>
+
+          <Collapsible>
+            <CollapsibleTrigger className="-ml-2 text-lg">{t("settings.advanced")}</CollapsibleTrigger>
+            <CollapsibleContent className="mt-3 space-y-3">
+              <p className="text-muted">{t("settings.advancedHint")}</p>
+              <fieldset className="space-y-2">
+                <legend className="mb-1 font-bold">{t("settings.engine")}</legend>
+                <p className="text-muted">{t("settings.engineHelp")}</p>
+                <RadioGroup
+                  value={engine}
+                  onValueChange={(value) => setEngine(value as EnginePreference)}
+                  aria-label={t("settings.engine")}
+                >
+                  {ENGINES.map((choice) => (
+                    <Choice key={choice} id={`engine-${choice}`} value={choice} label={t(`settings.engineOptions.${choice}`)} />
+                  ))}
+                </RadioGroup>
+                <p className="text-muted">{t("settings.engineApplies")}</p>
+              </fieldset>
+            </CollapsibleContent>
+          </Collapsible>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The whole row is the click target (>= 44 px), not just the 24 px dot. */
+function Choice({ id, value, label }: { id: string; value: string; label: string }) {
+  return (
+    <label htmlFor={id} className="flex min-h-11 items-center gap-3 rounded-md px-2 hover:bg-sunken">
+      <RadioItem id={id} value={value} />
+      <span>{label}</span>
+    </label>
+  );
+}

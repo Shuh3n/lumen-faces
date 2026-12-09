@@ -1,58 +1,50 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
 
-import { api, ApiError, type ProjectSummary, type RecentProject } from "./api";
+import { AppHeader } from "./components/app-header";
+import { ErrorBanner } from "./components/error-banner";
+import { ProjectHome } from "./features/project/ProjectHome";
+import { ProjectsScreen } from "./features/projects/ProjectsScreen";
+import { SettingsDialog } from "./features/settings/SettingsDialog";
+import { toUserError } from "./lib/errors";
+import { useProjectSummary } from "./state/queries";
+import { useBackendEvents } from "./state/use-backend-events";
 
-// Placeholder page: proves the IPC round trip end to end. The real UI comes later.
 export function App() {
-  const [recent, setRecent] = useState<RecentProject[]>([]);
-  const [summary, setSummary] = useState<ProjectSummary | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const { t } = useTranslation();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const summary = useProjectSummary();
+  useBackendEvents();
 
-  useEffect(() => {
-    api.recentProjects().then(setRecent, (e: unknown) => setMessage(describe(e)));
-  }, []);
-
-  async function check() {
-    try {
-      setSummary(await api.projectSummary());
-      setMessage(null);
-    } catch (e) {
-      setSummary(null);
-      setMessage(describe(e));
-    }
+  let screen;
+  if (summary.isPending) {
+    screen = (
+      <main className="grid min-h-[60vh] place-content-center">
+        <p className="text-lg text-muted" role="status">
+          {t("boot.loading")}
+        </p>
+      </main>
+    );
+  } else if (summary.data) {
+    screen = <ProjectHome summary={summary.data} onOpenSettings={() => setSettingsOpen(true)} />;
+  } else {
+    screen = (
+      <>
+        <AppHeader onOpenSettings={() => setSettingsOpen(true)} />
+        <main className="mx-auto max-w-3xl space-y-6 px-4 py-10">
+          {summary.isError && (
+            <ErrorBanner error={toUserError(summary.error)} actionLabel={t("common.retry")} onAction={() => void summary.refetch()} />
+          )}
+          <ProjectsScreen />
+        </main>
+      </>
+    );
   }
 
   return (
-    <main>
-      <h1>Lumen Faces</h1>
-      <section>
-        <h2>Connection check</h2>
-        <button className="primary" onClick={check}>
-          Ask the app for the project summary
-        </button>
-        {message && <p className="error">{message}</p>}
-        {summary && (
-          <p>
-            Project “{summary.name}”: {summary.counts.total} photos.
-          </p>
-        )}
-      </section>
-      <section>
-        <h2>Recent projects</h2>
-        {recent.length === 0 ? (
-          <p className="muted">No recent projects yet.</p>
-        ) : (
-          <ul>
-            {recent.map((r) => (
-              <li key={r.dir}>{r.name}</li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </main>
+    <>
+      {screen}
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+    </>
   );
-}
-
-function describe(e: unknown): string {
-  return e instanceof ApiError ? e.message : "Something went wrong.";
 }

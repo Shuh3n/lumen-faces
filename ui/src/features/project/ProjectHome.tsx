@@ -1,0 +1,111 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { api, type ProjectSummary } from "../../api";
+import { AppHeader } from "../../components/app-header";
+import { Callout } from "../../components/ui/callout";
+import { toUserError, type UserError } from "../../lib/errors";
+import { useJobStore } from "../../state/job-store";
+import { setOpenProject } from "../../state/queries";
+import { hasProblems } from "../people/feedback";
+import { PeopleStep } from "../people/PeopleStep";
+import { PhotosStep } from "../photos/PhotosStep";
+import { ResultsStep } from "../results/ResultsStep";
+import { StepCard } from "./StepCard";
+import { deriveSteps, type StepId, STEP_ORDER, type StepStatus } from "./steps";
+
+interface ProjectHomeProps {
+  summary: ProjectSummary;
+  onOpenSettings: () => void;
+}
+
+export function ProjectHome({ summary, onOpenSettings }: ProjectHomeProps) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const activeJob = useJobStore((s) => s.activeJob);
+  const runState = useJobStore((s) => s.runState);
+  const [closeError, setCloseError] = useState<UserError | null>(null);
+  // The card the person opened by hand; otherwise the one that needs attention now.
+  const [chosen, setChosen] = useState<StepId | "none" | null>(null);
+
+  const steps = deriveSteps(summary, { activeJob, runState });
+  const expanded: StepId | null = chosen === "none" ? null : (chosen ?? steps.current);
+
+  // When the flow moves on (a step finishes), follow it instead of staying on an old card.
+  // Exception: if enrolling left photos to fix, stay put so the advice is not hidden.
+  const previous = useRef(steps.current);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = steps.current;
+    const needsAttention = before === "people" && hasProblems(useJobStore.getState().enrollResult);
+    setChosen(needsAttention ? "people" : null);
+  }, [steps.current]);
+
+  async function closeProject() {
+    setCloseError(null);
+    try {
+      await api.closeProject();
+      useJobStore.getState().dispatch({ type: "reset" });
+      setOpenProject(client, null);
+    } catch (error) {
+      setCloseError(toUserError(error));
+    }
+  }
+
+  const summaries: Record<StepId, string> = {
+    people:
+      summary.peopleCount > 0
+        ? t("steps.people.summary", { count: summary.peopleCount })
+        : t("steps.people.summaryNone"),
+    photos:
+      summary.counts.total > 0
+        ? t("steps.photos.summary", { count: summary.counts.total - summary.counts.pending - summary.counts.processing })
+        : t("steps.photos.summaryNone"),
+    results:
+      steps.results === "done"
+        ? t("steps.results.summary", { auto: summary.decisions.auto, review: summary.decisions.review })
+        : t("steps.results.summaryNone"),
+  };
+
+  const status: Record<StepId, StepStatus> = steps;
+  const titles: Record<StepId, string> = {
+    people: t("steps.people.title"),
+    photos: t("steps.photos.title"),
+    results: t("steps.results.title"),
+  };
+
+  return (
+    <>
+      <AppHeader
+        projectName={summary.name}
+        onCloseProject={() => void closeProject()}
+        onOpenSettings={onOpenSettings}
+      />
+      <main className="mx-auto max-w-3xl space-y-4 px-4 py-8">
+        {closeError && (
+          <Callout tone="warn">
+            {closeError.code === "busy" ? t("topBar.closeBusy") : closeError.message || t("errors.generic")}
+          </Callout>
+        )}
+
+        {STEP_ORDER.map((id, index) => (
+          <StepCard
+            key={id}
+            id={`step-${id}`}
+            number={index + 1}
+            title={titles[id]}
+            summary={summaries[id]}
+            status={status[id]}
+            expanded={expanded === id}
+            onToggle={() => setChosen(expanded === id ? "none" : id)}
+          >
+            {id === "people" && <PeopleStep peopleCount={summary.peopleCount} />}
+            {id === "photos" && <PhotosStep summary={summary} />}
+            {id === "results" && <ResultsStep summary={summary} photosReady={steps.photos === "done"} />}
+          </StepCard>
+        ))}
+      </main>
+    </>
+  );
+}

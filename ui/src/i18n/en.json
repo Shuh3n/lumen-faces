@@ -1,0 +1,234 @@
+{
+  "app": {
+    "name": "Lumen Faces"
+  },
+  "common": {
+    "cancel": "Cancel",
+    "retry": "Try again",
+    "dismiss": "Dismiss",
+    "close": "Close",
+    "loading": "Loading…"
+  },
+  "errors": {
+    "busy": "Wait until the current task finishes, then try again.",
+    "generic": "Something went wrong. Please try again.",
+    "chooseAnotherFolder": "Choose another folder",
+    "heading": "Something needs your attention"
+  },
+  "topBar": {
+    "projectLabel": "Project",
+    "close": "Close project",
+    "settings": "Settings",
+    "closeBusy": "A task is still running. Press Stop first, or wait until it finishes."
+  },
+  "projects": {
+    "title": "Welcome to Lumen",
+    "subtitle": "Sort your event photos by person. Everything stays on this computer; nothing is sent anywhere.",
+    "new": "New project",
+    "newHint": "Start fresh for a new event",
+    "open": "Open project",
+    "openHint": "Continue one you already started",
+    "newFolderHelp": "In the next window, choose an empty folder for Lumen to work in. You can make a new folder there.",
+    "recentTitle": "Recent projects",
+    "recentEmpty": "The projects you open will show up here.",
+    "recentMissing": "This folder can't be found. It may have been moved, or its drive isn't plugged in.",
+    "recentOpenLabel": "Open {{name}}",
+    "pickNew": "Choose a folder for your new project",
+    "pickOpen": "Choose your project folder",
+    "working": "Opening your project…",
+    "consent": {
+      "title": "Before you start",
+      "intro": "Please confirm this to continue.",
+      "checkbox": "Everyone in these photos agreed to be recognized by their face, not only to be photographed. For children and teenagers, a parent or guardian agreed.",
+      "note": "Lumen works only on this computer. No photo or face ever leaves it.",
+      "continue": "Continue",
+      "cancel": "Cancel"
+    }
+  },
+  "steps": {
+    "stepNumber": "Step {{n}}",
+    "status": {
+      "done": "Done",
+      "inProgress": "In progress",
+      "todo": "To do"
+    },
+    "people": {
+      "title": "People",
+      "summaryNone": "No people yet",
+      "summary_one": "{{count}} person ready",
+      "summary_other": "{{count}} people ready"
+    },
+    "photos": {
+      "title": "Photos",
+      "summaryNone": "No photos yet",
+      "summary_one": "{{count}} photo checked",
+      "summary_other": "{{count}} photos checked"
+    },
+    "results": {
+      "title": "Results",
+      "summaryNone": "Waiting for the first steps",
+      "summary": "{{auto, number}} recognized · {{review, number}} to check"
+    },
+    "expand": "Show this step",
+    "collapse": "Hide this step"
+  },
+  "people": {
+    "heading": "Who are the people at your event?",
+    "explain": "Make one folder for each person, with a few clear photos of their face inside. Start each folder name with a number, then the person's name.",
+    "exampleCaption": "Example",
+    "exampleTip": "3 to 5 photos per person. Only that person in each photo.",
+    "choose": "Choose the people folder",
+    "chooseAgain": "Add or update people",
+    "pickTitle": "Choose the folder that has one folder per person",
+    "countReady_one": "{{count}} person ready",
+    "countReady_other": "{{count}} people ready",
+    "working": "Reading the photos of {{person}}…",
+    "progress": "{{done, number}} of {{total, number}} people",
+    "starting": "Getting ready…",
+    "resultsTitle": "What Lumen found",
+    "outcome": {
+      "enrolled": "Ready",
+      "noUsablePhoto": "No usable photo",
+      "alreadyEnrolled": "Already added"
+    },
+    "photosUsed_one": "{{count}} photo used",
+    "photosUsed_other": "{{count}} photos used",
+    "photoIssues": "Photos to fix",
+    "feedback": {
+      "noFace": "No face found",
+      "multipleFaces_one": "{{count}} face found, but only one is wanted",
+      "multipleFaces_other": "{{count}} faces found; only one is wanted",
+      "multipleFacesNoCount": "More than one face",
+      "tooSmall": "Face too small",
+      "unreadable": "Couldn't open the photo"
+    },
+    "hint": {
+      "noFace": "Try a photo where the face is clear and looks toward the camera.",
+      "multipleFaces": "Use a photo where only this person appears.",
+      "tooSmall": "Use a closer photo, so the face fills more of the picture.",
+      "unreadable": "The file may be damaged. Try another photo."
+    },
+    "fixHowTo": "To fix it, change the photos in that folder, then choose the people folder again.",
+    "emptyResult": "No people folders were found there.",
+    "noFolderHint": "Not sure how? Check the example above."
+  },
+  "photos": {
+    "heading": "Where are the event photos?",
+    "explain": "Add the folder with the photos. Lumen only reads them. Your originals are never changed or moved.",
+    "tipPeopleFirst": "Tip: add the people first, so Lumen knows who to look for.",
+    "add": "Add a photo folder",
+    "addAnother": "Add another folder",
+    "pickTitle": "Choose a folder with photos",
+    "rootsTitle": "Photo folders",
+    "connected": "Connected",
+    "notConnected": "Not connected",
+    "notConnectedHelp": "Plug the drive back in, or choose where this folder is now.",
+    "remap": "Choose where it is now",
+    "remapTitle": "Choose the new place of this folder",
+    "scanning": "Looking for photos… {{found, number}} found so far",
+    "scanDone_one": "Found {{count}} new photo.",
+    "scanDone_other": "Found {{count}} new photos.",
+    "scanNothingNew": "No new photos found.",
+    "scanUnavailable": "These folders were not connected and were skipped: {{names}}.",
+    "inProject_one": "{{count}} photo in this project",
+    "inProject_other": "{{count}} photos in this project",
+    "find": "Find people in photos",
+    "continue": "Continue finding people",
+    "findHint": "This can take a while. You can close the app at any time; it will continue where it left off.",
+    "starting": "Getting ready…",
+    "workingTitle": "Finding people in your photos",
+    "pausedTitle": "Paused",
+    "stoppingTitle": "Stopping…",
+    "pausedHint": "Press Resume when you're ready.",
+    "stoppingHint": "Finishing the current photo. Nothing is lost.",
+    "progress_one": "{{done, number}} of {{count, number}} photo",
+    "progress_other": "{{done, number}} of {{count, number}} photos",
+    "speed": "{{rate}} photos per second",
+    "engine": {
+      "gpu": "Using your graphics card",
+      "cpu": "Using the processor"
+    },
+    "fallback": "Your graphics card had a problem, so Lumen switched to the processor. It may be a little slower, but nothing is lost.",
+    "pause": "Pause",
+    "resume": "Resume",
+    "stop": "Stop",
+    "safeToClose": "You can close the app at any time. Nothing is lost, and next time it continues where it left off.",
+    "stopConfirm": {
+      "title": "Stop finding people?",
+      "body": "Nothing is lost. The photos already checked stay saved, and you can continue later from where you stopped.",
+      "confirm": "Yes, stop",
+      "keepGoing": "No, keep going"
+    },
+    "allDone": "All photos are checked.",
+    "stoppedEarly": "You stopped early. Press “Continue finding people” to check the rest.",
+    "problems": {
+      "title_one": "{{count}} photo could not be used",
+      "title_other": "{{count}} photos could not be used",
+      "toggle": "What does this mean?",
+      "failed_one": "{{count}} photo could not be read",
+      "failed_other": "{{count}} photos could not be read",
+      "failedWhy": "The file may be damaged. Lumen tried a few times and moved on.",
+      "unsupported_one": "{{count}} photo is in a format Lumen can't open",
+      "unsupported_other": "{{count}} photos are in a format Lumen can't open",
+      "unsupportedWhy": "Lumen can't open this type of picture. Your other photos are not affected.",
+      "missing_one": "{{count}} photo can't be found anymore",
+      "missing_other": "{{count}} photos can't be found anymore",
+      "missingWhy": "The file was moved or deleted, or its drive is not plugged in. Plug it in and press Try again."
+    },
+    "problemsSoFar_one": "{{count}} photo could not be read so far",
+    "problemsSoFar_other": "{{count}} photos could not be read so far"
+  },
+  "eta": {
+    "calculating": "Calculating the time left…",
+    "lessThanMinute": "Less than a minute left",
+    "minutes_one": "About {{count}} minute left",
+    "minutes_other": "About {{count}} minutes left",
+    "hours_one": "About {{count}} hour left",
+    "hours_other": "About {{count}} hours left"
+  },
+  "results": {
+    "heading": "Who appears in which photos",
+    "explain": "Lumen compares every face with the people you added and sorts them into three groups.",
+    "waiting": "Results will appear here once your photos have been checked.",
+    "needPeople": "Add the people first, so Lumen has someone to look for.",
+    "matching": "Sorting the faces…",
+    "auto": "Recognized",
+    "autoHelp": "Lumen is confident about these faces.",
+    "review": "To check",
+    "reviewHelp": "Lumen is not sure. A person should take a look.",
+    "unknown": "Unknown",
+    "unknownHelp": "Faces of people who are not on your list.",
+    "update": "Update results",
+    "updateHelp": "Press this after adding people or photos.",
+    "soonTitle": "Checking the results is coming soon",
+    "soonBody": "Soon you will be able to look at each doubtful face here, and then save a folder of photos for each person.",
+    "updated": "Results are up to date."
+  },
+  "settings": {
+    "title": "Settings",
+    "language": "Language",
+    "advanced": "Advanced options",
+    "advancedHint": "You don't need to change anything here.",
+    "engine": "Speed",
+    "engineHelp": "Automatic picks the fastest choice for this computer.",
+    "engineOptions": {
+      "auto": "Automatic (recommended)",
+      "dml": "Use the graphics card",
+      "cpu": "Use the processor"
+    },
+    "engineApplies": "Applies the next time you press “Find people in photos”.",
+    "languages": {
+      "es": "Español",
+      "en": "English"
+    }
+  },
+  "job": {
+    "scan": "looking for photos",
+    "enroll": "reading the people",
+    "process": "finding people",
+    "match": "sorting the faces"
+  },
+  "boot": {
+    "loading": "Opening Lumen…"
+  }
+}

@@ -1,0 +1,141 @@
+import { CheckCircle2, HelpCircle, RefreshCw, SearchCheck } from "lucide-react";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+
+import { ErrorBanner } from "../../components/error-banner";
+import { Button } from "../../components/ui/button";
+import { Callout } from "../../components/ui/callout";
+import type { UserError } from "../../lib/errors";
+import { cn } from "../../lib/utils";
+
+export interface ResultsStepViewProps {
+  /** Faces per group, or null before anything was sorted. */
+  results: { auto: number; review: number; unknown: number } | null;
+  photosReady: boolean;
+  peopleCount: number;
+  matching: boolean;
+  /** Another job holds the single job slot. */
+  busy: boolean;
+  error: UserError | null;
+  onUpdate: () => void;
+  onDismissError: () => void;
+}
+
+export function ResultsStepView({
+  results,
+  photosReady,
+  peopleCount,
+  matching,
+  busy,
+  error,
+  onUpdate,
+  onDismissError,
+}: ResultsStepViewProps) {
+  const { t } = useTranslation();
+  const canUpdate = photosReady && peopleCount > 0;
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <h3 className="text-lg font-bold">{t("results.heading")}</h3>
+        <p>{t("results.explain")}</p>
+      </div>
+
+      {error && (
+        <ErrorBanner
+          error={error}
+          actionLabel={error.code === "busy" ? undefined : t("common.retry")}
+          onAction={onUpdate}
+          onDismiss={onDismissError}
+        />
+      )}
+
+      {matching && (
+        <p className="flex items-center gap-2 font-semibold" role="status">
+          <RefreshCw className="size-5 animate-spin" aria-hidden />
+          {t("results.matching")}
+        </p>
+      )}
+
+      {results ? (
+        <dl className="grid gap-3 sm:grid-cols-3">
+          <Stat
+            tone="success"
+            icon={<CheckCircle2 aria-hidden />}
+            label={t("results.auto")}
+            help={t("results.autoHelp")}
+            value={results.auto}
+          />
+          <Stat
+            tone="warn"
+            icon={<SearchCheck aria-hidden />}
+            label={t("results.review")}
+            help={t("results.reviewHelp")}
+            value={results.review}
+          />
+          <Stat
+            tone="neutral"
+            icon={<HelpCircle aria-hidden />}
+            label={t("results.unknown")}
+            help={t("results.unknownHelp")}
+            value={results.unknown}
+          />
+        </dl>
+      ) : (
+        !matching && (
+          <p className="text-muted">{peopleCount === 0 ? t("results.needPeople") : t("results.waiting")}</p>
+        )
+      )}
+
+      <div className="space-y-2">
+        <Button
+          variant={results || !canUpdate ? "secondary" : "primary"}
+          size={results || !canUpdate ? "default" : "lg"}
+          onClick={onUpdate}
+          disabled={!canUpdate || matching || busy}
+        >
+          <RefreshCw aria-hidden />
+          {t("results.update")}
+        </Button>
+        <p className="text-muted">{t("results.updateHelp")}</p>
+      </div>
+
+      <Callout tone="info" title={t("results.soonTitle")} className="border-2 border-dashed border-primary/40">
+        {t("results.soonBody")}
+      </Callout>
+    </div>
+  );
+}
+
+const statTone = {
+  success: "bg-success-soft text-success-ink",
+  warn: "bg-warn-soft text-warn-ink",
+  neutral: "bg-sunken text-ink",
+} as const;
+
+function Stat({
+  tone,
+  icon,
+  label,
+  help,
+  value,
+}: {
+  tone: keyof typeof statTone;
+  icon: ReactNode;
+  label: string;
+  help: string;
+  value: number;
+}) {
+  return (
+    <div className={cn("rounded-md p-4 [&_svg]:size-6", statTone[tone])}>
+      <dt className="flex items-center gap-2 font-semibold">
+        {icon}
+        {label}
+      </dt>
+      <dd className="mt-1">
+        <span className="block text-3xl font-bold tabular-nums">{value.toLocaleString()}</span>
+        <span className="block">{help}</span>
+      </dd>
+    </div>
+  );
+}
