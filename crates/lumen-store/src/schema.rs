@@ -105,11 +105,42 @@ CREATE INDEX idx_assignment_history_face ON assignment_history(face_id, id);
 INSERT INTO meta(key, value) VALUES ('created_at', CAST(strftime('%s','now') AS TEXT));
 ";
 
+/// Schema v2 (M3 review): undoable user decisions, skip marker, enrollment
+/// folder ids and idempotent enrollment samples.
+///
+/// Existing `assignment_history` rows keep `actor = 'auto'`, so decisions made
+/// before v2 are not part of the undo stack.
+const V2: &str = "
+ALTER TABLE assignments ADD COLUMN skipped_at INTEGER;
+CREATE INDEX idx_assignments_source ON assignments(source, person_id);
+
+ALTER TABLE assignment_history ADD COLUMN actor TEXT NOT NULL DEFAULT 'auto'
+    CHECK (actor IN ('auto', 'user'));
+ALTER TABLE assignment_history ADD COLUMN undone INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE assignment_history ADD COLUMN old_score REAL;
+ALTER TABLE assignment_history ADD COLUMN old_skipped_at INTEGER;
+CREATE INDEX idx_assignment_history_user ON assignment_history(actor, undone, id);
+
+ALTER TABLE people ADD COLUMN external_ref TEXT;
+CREATE UNIQUE INDEX idx_people_external_ref ON people(external_ref)
+    WHERE external_ref IS NOT NULL;
+
+ALTER TABLE enrollment_samples ADD COLUMN content_key BLOB;
+CREATE UNIQUE INDEX idx_samples_person_key ON enrollment_samples(person_id, content_key)
+    WHERE content_key IS NOT NULL;
+";
+
 /// All migrations, in order.
-pub(crate) const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: V1,
-}];
+pub(crate) const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: V1,
+    },
+    Migration {
+        version: 2,
+        sql: V2,
+    },
+];
 
 /// What [`migrate`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -226,9 +257,9 @@ mod tests {
         let (_d, path, backups) = temp_db();
         let mut conn = open_connection(&path).expect("open");
         let report = migrate(&mut conn, MIGRATIONS, &backups).expect("migrate");
-        assert_eq!((report.from_version, report.to_version), (0, 1));
+        assert_eq!((report.from_version, report.to_version), (0, 2));
         assert_eq!(report.backup, None);
-        assert_eq!(user_version(&conn).expect("version"), 1);
+        assert_eq!(user_version(&conn).expect("version"), 2);
         assert!(backup_files(&backups).is_empty());
         for table in [
             "meta",
@@ -271,7 +302,7 @@ mod tests {
         }
         let mut conn = open_connection(&path).expect("reopen");
         let report = migrate(&mut conn, MIGRATIONS, &backups).expect("migrate again");
-        assert_eq!((report.from_version, report.to_version), (1, 1));
+        assert_eq!((report.from_version, report.to_version), (2, 2));
         assert_eq!(report.backup, None);
         assert!(backup_files(&backups).is_empty());
     }
@@ -306,19 +337,107 @@ mod tests {
     }
 
     #[test]
+    fn a_v1_database_is_backed_up_and_upgraded_to_v2_keeping_its_data() {
+        let (_d, path, backups) = temp_db();
+        {
+            let mut conn = open_connection(&path).expect("open");
+            migrate(&mut conn, &MIGRATIONS[..1], &backups).expect("v1 only");
+            conn.execute_batch(
+                "INSERT INTO people(id, name) VALUES (1, 'Ana');
+                 INSERT INTO library_roots(id, path, label) VALUES (1, 'C:/p', 'p');
+                 INSERT INTO photos(id, content_key, root_id, rel_path, status, updated_at)
+                    VALUES (1, zeroblob(32), 1, 'a.jpg', 'done', 0);
+                 INSERT INTO faces(id, photo_id, bbox_x, bbox_y, bbox_w, bbox_h, landmarks,
+                                   det_score, quality, embedding, model_id)
+                    VALUES (1, 1, 0, 0, 10, 10, x'00', 0.9, 'good', x'00', 'm');
+                 INSERT INTO assignments(face_id, person_id, score, source, decided_at)
+                    VALUES (1, 1, 0.9, 'manual', 5);
+                 INSERT INTO assignment_history(face_id, old_source, new_source, new_person_id, at)
+                    VALUES (1, NULL, 'manual', 1, 5);",
+            )
+            .expect("seed v1");
+        }
+        let mut conn = open_connection(&path).expect("reopen");
+        let report = migrate(&mut conn, MIGRATIONS, &backups).expect("upgrade");
+        assert_eq!((report.from_version, report.to_version), (1, 2));
+        let backup = report.backup.expect("a backup must be taken");
+        let old = Connection::open(&backup).expect("open backup");
+        assert_eq!(user_version(&old).expect("version"), 1);
+        let has_actor: i64 = old
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('assignment_history') WHERE name='actor'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("query");
+        assert_eq!(has_actor, 0, "the backup predates the migration");
+
+        let (actor, undone, name): (String, i64, String) = conn
+            .query_row(
+                "SELECT h.actor, h.undone, p.name FROM assignment_history h, people p",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .expect("old rows survive");
+        assert_eq!((actor.as_str(), undone, name.as_str()), ("auto", 0, "Ana"));
+        let source: String = conn
+            .query_row("SELECT source FROM assignments", [], |r| r.get(0))
+            .expect("assignment survives");
+        assert_eq!(source, "manual");
+    }
+
+    #[test]
+    fn v2_enforces_unique_folder_ids_and_sample_keys_per_person() {
+        let (_d, path, backups) = temp_db();
+        let mut conn = open_connection(&path).expect("open");
+        migrate(&mut conn, MIGRATIONS, &backups).expect("migrate");
+        conn.execute_batch(
+            "INSERT INTO people(id, name, external_ref) VALUES (1, 'A', '001'), (2, 'B', NULL), (3, 'C', NULL);",
+        )
+        .expect("nulls may repeat");
+        assert!(
+            conn.execute(
+                "INSERT INTO people(name, external_ref) VALUES ('D', '001')",
+                []
+            )
+            .is_err(),
+            "a folder id identifies one person"
+        );
+        conn.execute_batch(
+            "INSERT INTO enrollment_samples(person_id, source, embedding, model_id, created_at, content_key)
+                VALUES (1, 's', x'00', 'm', 0, x'01');
+             INSERT INTO enrollment_samples(person_id, source, embedding, model_id, created_at, content_key)
+                VALUES (2, 's', x'00', 'm', 0, x'01');
+             INSERT INTO enrollment_samples(person_id, source, embedding, model_id, created_at)
+                VALUES (1, 's', x'00', 'm', 0), (1, 's', x'00', 'm', 0);",
+        )
+        .expect("same key for another person and keyless samples are fine");
+        assert!(
+            conn.execute(
+                "INSERT INTO enrollment_samples(person_id, source, embedding, model_id, created_at, content_key)
+                 VALUES (1, 's', x'00', 'm', 0, x'01')",
+                [],
+            )
+            .is_err(),
+            "the same file twice for one person"
+        );
+    }
+
+    #[test]
     fn each_migration_runs_in_a_transaction_and_failure_rolls_back() {
         let (_d, path, backups) = temp_db();
         let mut conn = open_connection(&path).expect("open");
-        migrate(&mut conn, MIGRATIONS, &backups).expect("v1");
+        migrate(&mut conn, MIGRATIONS, &backups).expect("v2");
         let broken = [
             MIGRATIONS[0],
+            MIGRATIONS[1],
             Migration {
-                version: 2,
+                version: 3,
                 sql: "CREATE TABLE half_done(x); INSERT INTO no_such_table VALUES (1);",
             },
         ];
         assert!(migrate(&mut conn, &broken, &backups).is_err());
-        assert_eq!(user_version(&conn).expect("version"), 1);
+        assert_eq!(user_version(&conn).expect("version"), 2);
         let n: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE name='half_done'",
@@ -327,7 +446,7 @@ mod tests {
             )
             .expect("query");
         assert_eq!(n, 0, "failed migration must leave no partial schema");
-        // A pre-migration backup of the v1 database was still taken.
+        // A pre-migration backup of the v2 database was still taken.
         assert_eq!(backup_files(&backups).len(), 1);
     }
 

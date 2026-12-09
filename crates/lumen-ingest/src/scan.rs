@@ -86,7 +86,8 @@ fn visit(dir: &Path, prefix: &str, walk: &mut Walk) {
     }
 }
 
-fn hash_file(path: &Path) -> io::Result<ContentKey> {
+/// The content key of the file at `path`.
+pub fn hash_file(path: &Path) -> io::Result<ContentKey> {
     let mut file = File::open(path)?;
     let len = file.metadata()?.len();
     content_key::compute(&mut file, len)

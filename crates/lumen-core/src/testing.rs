@@ -8,16 +8,22 @@ use std::time::Duration;
 
 pub mod deterministic;
 
+use crate::calibration::LabeledScores;
 use crate::content_key::ContentKey;
+use crate::enrollment::EnrollmentStore;
 use crate::face::{
     AnalyzedFace, BoundingBox, Detection, Embedding, FaceQuality, Landmarks, MIN_FACE_PX,
 };
 use crate::ids::{FaceId, PersonId, PhotoId, RootId};
-use crate::matching::{Gallery, MatchDecision};
+use crate::matching::{Gallery, MatchDecision, MatchPolicy};
 use crate::photo::{Photo, PhotoEvent, PhotoStatus, transition};
 use crate::ports::{
     DecodeError, DecodedImage, EngineError, FaceEngine, PhotoDecoder, PhotoLocation, ProgressEvent,
     ProgressSink, ProjectStore, StatusCounts, StoreError,
+};
+use crate::review::{
+    Candidate, DecisionKind, GalleryItem, GalleryPage, ReviewItem, ReviewPage, ReviewStore,
+    UserDecision,
 };
 
 /// Builds a face with the given embedding values and shorter side in pixels.
@@ -54,18 +60,107 @@ pub struct StoredFace {
     pub model_id: String,
 }
 
+/// What a user decision changes about a face; snapshotted for undo.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct UserState {
+    manual: Option<PersonId>,
+    rejected: bool,
+    score: Option<f32>,
+    skipped: bool,
+}
+
+#[derive(Debug)]
+struct UndoRecord {
+    face: FaceId,
+    previous: UserState,
+}
+
 #[derive(Debug, Default)]
 struct Inner {
     photos: BTreeMap<PhotoId, Photo>,
     faces: Vec<StoredFace>,
+    /// Automatic decisions. Kept (with their candidates) under a human
+    /// decision so undo and candidate scores keep working.
     decisions: HashMap<FaceId, MatchDecision>,
     manual: HashMap<FaceId, PersonId>,
+    rejected: HashSet<FaceId>,
+    user_scores: HashMap<FaceId, f32>,
+    skipped: HashSet<FaceId>,
+    undo_log: Vec<UndoRecord>,
+    thresholds: Option<MatchPolicy>,
     people: Vec<(PersonId, String, Option<String>)>,
+    refs: HashMap<PersonId, String>,
     samples: Vec<(PersonId, Embedding, String)>,
+    sample_keys: HashSet<(PersonId, ContentKey)>,
     next_photo: i64,
     next_face: i64,
     next_person: i64,
     claimed_total: usize,
+}
+
+impl Inner {
+    fn is_human(&self, face: FaceId) -> bool {
+        self.manual.contains_key(&face) || self.rejected.contains(&face)
+    }
+
+    fn user_state(&self, face: FaceId) -> UserState {
+        UserState {
+            manual: self.manual.get(&face).copied(),
+            rejected: self.rejected.contains(&face),
+            score: self.user_scores.get(&face).copied(),
+            skipped: self.skipped.contains(&face),
+        }
+    }
+
+    fn set_user_state(&mut self, face: FaceId, state: UserState) {
+        match state.manual {
+            Some(p) => self.manual.insert(face, p),
+            None => self.manual.remove(&face),
+        };
+        if state.rejected {
+            self.rejected.insert(face);
+        } else {
+            self.rejected.remove(&face);
+        }
+        match state.score {
+            Some(s) => self.user_scores.insert(face, s),
+            None => self.user_scores.remove(&face),
+        };
+        if state.skipped {
+            self.skipped.insert(face);
+        } else {
+            self.skipped.remove(&face);
+        }
+    }
+
+    fn person_name(&self, person: PersonId) -> String {
+        self.people
+            .iter()
+            .find(|p| p.0 == person)
+            .map(|p| p.1.clone())
+            .unwrap_or_default()
+    }
+
+    fn stored_face(&self, face: FaceId) -> Option<&StoredFace> {
+        self.faces.iter().find(|f| f.id == face)
+    }
+}
+
+/// Candidates a decision carries (empty for `Auto`).
+fn candidates_of(decision: &MatchDecision) -> Vec<(PersonId, f32)> {
+    match decision {
+        MatchDecision::Auto { .. } => vec![],
+        MatchDecision::Review { candidates } => candidates.clone(),
+        MatchDecision::Unknown { best } => best.iter().copied().collect(),
+    }
+}
+
+/// Best score of an automatic decision.
+fn score_of(decision: &MatchDecision) -> Option<f32> {
+    match decision {
+        MatchDecision::Auto { score, .. } => Some(*score),
+        other => candidates_of(other).first().map(|c| c.1),
+    }
 }
 
 /// Faithful in-memory [`ProjectStore`], including transitions, attempts and
@@ -157,9 +252,12 @@ impl FakeStore {
         self.lock().faces.clone()
     }
 
-    /// Records a manual decision (as the review UI would).
+    /// Seeds a manual decision directly (no undo record). Use
+    /// [`ReviewStore::decide`] to go through the real path.
     pub fn set_manual(&self, face: FaceId, person: PersonId) {
-        self.lock().manual.insert(face, person);
+        let mut g = self.lock();
+        g.rejected.remove(&face);
+        g.manual.insert(face, person);
     }
 
     /// The manual decision of a face, if any.
@@ -167,9 +265,19 @@ impl FakeStore {
         self.lock().manual.get(&face).copied()
     }
 
-    /// The stored automatic decision of a face, if any.
+    /// True when a human rejected the face.
+    pub fn is_rejected(&self, face: FaceId) -> bool {
+        self.lock().rejected.contains(&face)
+    }
+
+    /// The stored automatic decision of a face; `None` when there is none or
+    /// a human decided the face.
     pub fn decision(&self, face: FaceId) -> Option<MatchDecision> {
-        self.lock().decisions.get(&face).cloned()
+        let g = self.lock();
+        if g.is_human(face) {
+            return None;
+        }
+        g.decisions.get(&face).cloned()
     }
 
     /// Stored enrollment samples as `(person, source)`.
@@ -318,7 +426,7 @@ impl ProjectStore for FakeStore {
         let g = self.lock();
         Ok(g.faces
             .iter()
-            .filter(|f| !g.manual.contains_key(&f.id))
+            .filter(|f| !g.is_human(f.id))
             .map(|f| (f.id, f.face.embedding.clone(), f.face.quality))
             .collect())
     }
@@ -326,11 +434,282 @@ impl ProjectStore for FakeStore {
     fn save_decisions(&self, decisions: Vec<(FaceId, MatchDecision)>) -> Result<(), StoreError> {
         let mut g = self.lock();
         for (face, decision) in decisions {
-            if !g.manual.contains_key(&face) {
+            if !g.is_human(face) {
                 g.decisions.insert(face, decision);
             }
         }
         Ok(())
+    }
+}
+
+fn page<T>(mut all: Vec<T>, offset: usize, limit: usize) -> (Vec<T>, usize) {
+    let total = all.len();
+    let items = all.drain(offset.min(total)..).take(limit).collect();
+    (items, total)
+}
+
+impl ReviewStore for FakeStore {
+    fn review_queue(
+        &self,
+        include_unknown: bool,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ReviewPage, StoreError> {
+        let g = self.lock();
+        let mut rows: Vec<(bool, bool, ReviewItem)> = Vec::new();
+        for f in &g.faces {
+            if g.is_human(f.id) {
+                continue;
+            }
+            let (kind, candidates) = match g.decisions.get(&f.id) {
+                Some(d @ MatchDecision::Review { .. }) => (DecisionKind::Review, candidates_of(d)),
+                Some(d @ MatchDecision::Unknown { .. }) if include_unknown => {
+                    (DecisionKind::Unknown, candidates_of(d))
+                }
+                _ => continue,
+            };
+            rows.push((
+                g.skipped.contains(&f.id),
+                kind == DecisionKind::Unknown,
+                ReviewItem {
+                    face_id: f.id,
+                    photo_id: f.photo_id,
+                    bbox: f.face.detection.bbox,
+                    quality: f.face.quality,
+                    decision: kind,
+                    candidates: candidates
+                        .into_iter()
+                        .map(|(person, score)| Candidate {
+                            person,
+                            name: g.person_name(person),
+                            score,
+                        })
+                        .collect(),
+                },
+            ));
+        }
+        let top = |item: &ReviewItem| item.candidates.first().map(|c| (c.person, c.score));
+        rows.sort_by(|a, b| {
+            let (ta, tb) = (top(&a.2), top(&b.2));
+            a.0.cmp(&b.0)
+                .then(a.1.cmp(&b.1))
+                .then(ta.is_none().cmp(&tb.is_none()))
+                .then(ta.map(|t| t.0).cmp(&tb.map(|t| t.0)))
+                .then(
+                    tb.map_or(-1.0, |t| t.1)
+                        .total_cmp(&ta.map_or(-1.0, |t| t.1)),
+                )
+                .then(a.2.face_id.cmp(&b.2.face_id))
+        });
+        let (items, total) = page(rows.into_iter().map(|r| r.2).collect(), offset, limit);
+        Ok(ReviewPage { items, total })
+    }
+
+    fn person_gallery(
+        &self,
+        person: PersonId,
+        offset: usize,
+        limit: usize,
+    ) -> Result<GalleryPage, StoreError> {
+        let g = self.lock();
+        let mut rows: Vec<GalleryItem> = Vec::new();
+        for f in &g.faces {
+            let (source, score) = if g.manual.get(&f.id) == Some(&person) {
+                (DecisionKind::Manual, g.user_scores.get(&f.id).copied())
+            } else if !g.is_human(f.id)
+                && let Some(MatchDecision::Auto { person: p, score }) = g.decisions.get(&f.id)
+                && *p == person
+            {
+                (DecisionKind::Auto, Some(*score))
+            } else {
+                continue;
+            };
+            rows.push(GalleryItem {
+                face_id: f.id,
+                photo_id: f.photo_id,
+                bbox: f.face.detection.bbox,
+                quality: f.face.quality,
+                source,
+                score,
+            });
+        }
+        rows.sort_by(|a, b| {
+            (a.source == DecisionKind::Manual)
+                .cmp(&(b.source == DecisionKind::Manual))
+                .then(a.score.unwrap_or(9.0).total_cmp(&b.score.unwrap_or(9.0)))
+                .then(a.face_id.cmp(&b.face_id))
+        });
+        let (items, total) = page(rows, offset, limit);
+        Ok(GalleryPage { items, total })
+    }
+
+    fn decide(&self, face: FaceId, decision: UserDecision) -> Result<(), StoreError> {
+        let mut g = self.lock();
+        if g.stored_face(face).is_none() {
+            return Err(StoreError::Backend(format!("face {face} not found")));
+        }
+        let previous = g.user_state(face);
+        let human = g.is_human(face);
+        let auto = g.decisions.get(&face).cloned();
+        let next = match decision {
+            UserDecision::Confirm(person) => {
+                if !g.people.iter().any(|p| p.0 == person) {
+                    return Err(StoreError::Backend(format!("person {person} not found")));
+                }
+                if previous.manual == Some(person) {
+                    return Ok(());
+                }
+                let score = match &auto {
+                    Some(MatchDecision::Auto { person: p, score }) if !human && *p == person => {
+                        Some(*score)
+                    }
+                    Some(d) => candidates_of(d)
+                        .into_iter()
+                        .find(|c| c.0 == person)
+                        .map(|c| c.1),
+                    None => None,
+                };
+                UserState {
+                    manual: Some(person),
+                    rejected: false,
+                    score,
+                    skipped: false,
+                }
+            }
+            UserDecision::Reject => {
+                if previous.rejected {
+                    return Ok(());
+                }
+                let score = if human {
+                    previous.score
+                } else {
+                    auto.as_ref().and_then(score_of)
+                };
+                UserState {
+                    manual: None,
+                    rejected: true,
+                    score,
+                    skipped: false,
+                }
+            }
+            UserDecision::Skip => {
+                let queued = matches!(
+                    auto,
+                    Some(MatchDecision::Review { .. } | MatchDecision::Unknown { .. })
+                );
+                if human || previous.skipped || !queued {
+                    return Ok(());
+                }
+                UserState {
+                    skipped: true,
+                    ..previous
+                }
+            }
+        };
+        g.undo_log.push(UndoRecord { face, previous });
+        g.set_user_state(face, next);
+        Ok(())
+    }
+
+    fn undo(&self, n: usize) -> Result<Vec<FaceId>, StoreError> {
+        let mut g = self.lock();
+        let mut reverted = Vec::new();
+        for _ in 0..n {
+            let Some(record) = g.undo_log.pop() else {
+                break;
+            };
+            g.set_user_state(record.face, record.previous);
+            reverted.push(record.face);
+        }
+        Ok(reverted)
+    }
+
+    fn undo_depth(&self) -> Result<usize, StoreError> {
+        Ok(self.lock().undo_log.len())
+    }
+
+    fn labeled_scores(&self) -> Result<LabeledScores, StoreError> {
+        let g = self.lock();
+        let mut labels = LabeledScores::default();
+        for face in g.manual.keys() {
+            labels.positives.extend(g.user_scores.get(face));
+        }
+        for face in &g.rejected {
+            labels.negatives.extend(g.user_scores.get(face));
+        }
+        Ok(labels)
+    }
+
+    fn thresholds(&self) -> Result<Option<MatchPolicy>, StoreError> {
+        Ok(self.lock().thresholds)
+    }
+
+    fn set_thresholds(&self, policy: &MatchPolicy) -> Result<(), StoreError> {
+        self.lock().thresholds = Some(*policy);
+        Ok(())
+    }
+
+    fn clear_thresholds(&self) -> Result<(), StoreError> {
+        self.lock().thresholds = None;
+        Ok(())
+    }
+}
+
+impl EnrollmentStore for FakeStore {
+    fn find_person_for_folder(
+        &self,
+        folder_ref: &str,
+        name: &str,
+    ) -> Result<Option<PersonId>, StoreError> {
+        let mut g = self.lock();
+        if let Some((id, _)) = g.refs.iter().find(|(_, r)| r.as_str() == folder_ref) {
+            return Ok(Some(*id));
+        }
+        let wanted = name.to_lowercase();
+        let legacy = g
+            .people
+            .iter()
+            .find(|p| !g.refs.contains_key(&p.0) && p.1.to_lowercase() == wanted)
+            .map(|p| p.0);
+        if let Some(id) = legacy {
+            g.refs.insert(id, folder_ref.to_owned());
+        }
+        Ok(legacy)
+    }
+
+    fn add_person_with_ref(
+        &self,
+        name: &str,
+        group: Option<&str>,
+        folder_ref: &str,
+    ) -> Result<PersonId, StoreError> {
+        let id = self.add_person(name, group)?;
+        self.lock().refs.insert(id, folder_ref.to_owned());
+        Ok(id)
+    }
+
+    fn has_enrollment_sample(
+        &self,
+        person: PersonId,
+        key: &ContentKey,
+    ) -> Result<bool, StoreError> {
+        Ok(self.lock().sample_keys.contains(&(person, *key)))
+    }
+
+    fn add_keyed_enrollment_sample(
+        &self,
+        person: PersonId,
+        embedding: &Embedding,
+        source: &str,
+        key: &ContentKey,
+    ) -> Result<bool, StoreError> {
+        let mut g = self.lock();
+        if !g.sample_keys.insert((person, *key)) {
+            return Ok(false);
+        }
+        g.samples
+            .push((person, embedding.clone(), source.to_owned()));
+        Ok(true)
     }
 }
 

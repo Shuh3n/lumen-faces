@@ -6,7 +6,9 @@ pub(crate) const META_SET: &str = "INSERT INTO meta(key, value) VALUES (?1, ?2)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value";
 pub(crate) const META_INSERT_IF_ABSENT: &str =
     "INSERT OR IGNORE INTO meta(key, value) VALUES (?1, ?2)";
+pub(crate) const META_DELETE: &str = "DELETE FROM meta WHERE key = ?1";
 pub(crate) const ACTIVE_MODEL_KEY: &str = "active_model_id";
+pub(crate) const THRESHOLDS_KEY: &str = "thresholds";
 pub(crate) const SAMPLES_ADOPT_UNTAGGED: &str =
     "UPDATE enrollment_samples SET model_id = ?1 WHERE model_id = ''";
 
@@ -60,6 +62,18 @@ pub(crate) const PEOPLE_ALL: &str = "SELECT id, name, group_label FROM people OR
 pub(crate) const SAMPLE_INSERT: &str =
     "INSERT INTO enrollment_samples(person_id, source, embedding, model_id, created_at)
      VALUES (?1, ?2, ?3, ?4, ?5)";
+pub(crate) const PERSON_INSERT_WITH_REF: &str =
+    "INSERT INTO people(name, group_label, external_ref) VALUES (?1, ?2, ?3)";
+pub(crate) const PERSON_BY_REF: &str = "SELECT id FROM people WHERE external_ref = ?1";
+pub(crate) const PEOPLE_WITHOUT_REF: &str =
+    "SELECT id, name FROM people WHERE external_ref IS NULL ORDER BY id";
+pub(crate) const PERSON_SET_REF: &str = "UPDATE people SET external_ref = ?2 WHERE id = ?1";
+pub(crate) const PERSON_EXISTS: &str = "SELECT 1 FROM people WHERE id = ?1";
+pub(crate) const SAMPLE_KEY_EXISTS: &str =
+    "SELECT 1 FROM enrollment_samples WHERE person_id = ?1 AND content_key = ?2";
+pub(crate) const SAMPLE_INSERT_KEYED: &str =
+    "INSERT OR IGNORE INTO enrollment_samples(person_id, source, embedding, model_id, created_at, content_key)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
 pub(crate) const SAMPLES_FOR_MODEL: &str = "SELECT person_id, embedding FROM enrollment_samples
      WHERE ?1 IS NULL OR model_id = ?1 ORDER BY id";
 
@@ -93,6 +107,57 @@ pub(crate) const HISTORY_INSERT: &str = "INSERT INTO assignment_history(face_id,
 pub(crate) const HISTORY_GET: &str =
     "SELECT id, old_source, old_person_id, new_source, new_person_id, at
      FROM assignment_history WHERE face_id = ?1 ORDER BY id";
+
+// ---- review: user decisions, undo, queue, galleries
+pub(crate) const FACE_EXISTS: &str = "SELECT 1 FROM faces WHERE id = ?1";
+pub(crate) const ASSIGNMENT_GET_FULL: &str =
+    "SELECT source, person_id, score, skipped_at FROM assignments WHERE face_id = ?1";
+pub(crate) const CANDIDATE_SCORE: &str =
+    "SELECT score FROM assignment_candidates WHERE face_id = ?1 AND person_id = ?2";
+pub(crate) const ASSIGNMENT_USER_UPSERT: &str =
+    "INSERT INTO assignments(face_id, person_id, score, source, decided_at, skipped_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+     ON CONFLICT(face_id) DO UPDATE SET
+         person_id = excluded.person_id, score = excluded.score, source = excluded.source,
+         decided_at = excluded.decided_at, skipped_at = excluded.skipped_at";
+pub(crate) const ASSIGNMENT_SET_SKIPPED: &str =
+    "UPDATE assignments SET skipped_at = ?2 WHERE face_id = ?1";
+pub(crate) const ASSIGNMENT_DELETE: &str = "DELETE FROM assignments WHERE face_id = ?1";
+pub(crate) const USER_HISTORY_INSERT: &str = "INSERT INTO assignment_history(face_id, old_source, old_person_id, new_source, new_person_id, at, actor, old_score, old_skipped_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'user', ?7, ?8)";
+pub(crate) const USER_HISTORY_LATEST: &str =
+    "SELECT id, face_id, old_source, old_person_id, old_score, old_skipped_at
+     FROM assignment_history WHERE actor = 'user' AND undone = 0 ORDER BY id DESC LIMIT ?1";
+pub(crate) const USER_HISTORY_MARK_UNDONE: &str =
+    "UPDATE assignment_history SET undone = 1 WHERE id = ?1";
+pub(crate) const USER_HISTORY_DEPTH: &str =
+    "SELECT COUNT(*) FROM assignment_history WHERE actor = 'user' AND undone = 0";
+pub(crate) const LABELED_SCORES: &str = "SELECT source, score FROM assignments
+     WHERE source IN ('manual', 'rejected') AND score IS NOT NULL";
+pub(crate) const REVIEW_QUEUE_TOTAL: &str = "SELECT COUNT(*) FROM assignments
+     WHERE source = 'review' OR (?1 AND source = 'unknown')";
+/// Skipped last; review before unknown; grouped by top candidate (none last);
+/// best score first inside a group.
+pub(crate) const REVIEW_QUEUE: &str =
+    "SELECT a.face_id, f.photo_id, f.bbox_x, f.bbox_y, f.bbox_w, f.bbox_h, f.quality, a.source
+     FROM assignments a
+     JOIN faces f ON f.id = a.face_id
+     LEFT JOIN assignment_candidates c0 ON c0.face_id = a.face_id AND c0.rank = 0
+     WHERE a.source = 'review' OR (?1 AND a.source = 'unknown')
+     ORDER BY a.skipped_at IS NOT NULL, a.source = 'unknown', c0.person_id IS NULL,
+              c0.person_id, COALESCE(c0.score, -1.0) DESC, a.face_id
+     LIMIT ?2 OFFSET ?3";
+pub(crate) const CANDIDATES_NAMED: &str = "SELECT c.person_id, p.name, c.score
+     FROM assignment_candidates c JOIN people p ON p.id = c.person_id
+     WHERE c.face_id = ?1 ORDER BY c.rank";
+pub(crate) const GALLERY_TOTAL: &str =
+    "SELECT COUNT(*) FROM assignments WHERE person_id = ?1 AND source IN ('auto', 'manual')";
+/// Automatic first, weakest score first (likeliest mistakes), then by id.
+pub(crate) const GALLERY: &str = "SELECT a.face_id, f.photo_id, f.bbox_x, f.bbox_y, f.bbox_w, f.bbox_h, f.quality, a.source, a.score
+     FROM assignments a JOIN faces f ON f.id = a.face_id
+     WHERE a.person_id = ?1 AND a.source IN ('auto', 'manual')
+     ORDER BY a.source = 'manual', COALESCE(a.score, 9.0), a.face_id
+     LIMIT ?2 OFFSET ?3";
 
 // ---- summaries
 pub(crate) const DECISION_COUNTS: &str = "SELECT source, COUNT(*) FROM assignments GROUP BY source";

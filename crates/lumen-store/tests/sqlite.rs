@@ -424,6 +424,93 @@ fn manual_decisions_are_recorded_in_history_for_undo() {
 }
 
 #[test]
+fn undo_stack_and_thresholds_survive_a_restart() {
+    use lumen_core::matching::MatchPolicy;
+    use lumen_core::review::{ReviewStore, UserDecision};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("a.lumen");
+    let (face_id, ana, bea) = {
+        let project = Project::create(&path).expect("create");
+        let store = project.store();
+        let face_id = one_face(store);
+        let ana = store.add_person("Ana", None).expect("person");
+        let bea = store.add_person("Bea", None).expect("person");
+        store
+            .save_decisions(vec![(
+                face_id,
+                MatchDecision::Review {
+                    candidates: vec![(ana, 0.6)],
+                },
+            )])
+            .expect("review");
+        store
+            .decide(face_id, UserDecision::Confirm(ana))
+            .expect("confirm");
+        store
+            .decide(face_id, UserDecision::Confirm(bea))
+            .expect("reassign");
+        store
+            .set_thresholds(&MatchPolicy::new(0.55, 0.35, 0.08).expect("policy"))
+            .expect("thresholds");
+        (face_id, ana, bea)
+    };
+
+    let project = Project::open(&path).expect("reopen");
+    let store = project.store();
+    assert_eq!(store.undo_depth().expect("depth"), 2);
+    assert_eq!(
+        store.thresholds().expect("thresholds"),
+        Some(MatchPolicy::new(0.55, 0.35, 0.08).expect("policy"))
+    );
+    assert_eq!(store.undo(1).expect("undo"), vec![face_id]);
+    let a = store
+        .assignment(face_id)
+        .expect("assignment")
+        .expect("exists");
+    assert_eq!((a.source, a.person), (AssignmentSource::Manual, Some(ana)));
+    store.undo(1).expect("undo");
+    let a = store
+        .assignment(face_id)
+        .expect("assignment")
+        .expect("exists");
+    assert_eq!((a.source, a.person), (AssignmentSource::Review, None));
+    assert_eq!(a.score, Some(0.6));
+    assert_eq!(store.undo_depth().expect("depth"), 0);
+    let _ = bea;
+}
+
+#[test]
+fn matching_history_is_not_part_of_the_undo_stack() {
+    use lumen_core::review::ReviewStore;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project = new_project(&dir, "a.lumen");
+    let store = project.store();
+    let face_id = one_face(store);
+    let ana = store.add_person("Ana", None).expect("person");
+    store
+        .save_decisions(vec![(
+            face_id,
+            MatchDecision::Auto {
+                person: ana,
+                score: 0.9,
+            },
+        )])
+        .expect("auto");
+    assert_eq!(store.history(face_id).expect("history").len(), 1);
+    assert_eq!(store.undo_depth().expect("depth"), 0);
+    assert!(store.undo(5).expect("nothing to undo").is_empty());
+    assert_eq!(
+        store.decision(face_id).expect("decision"),
+        Some(MatchDecision::Auto {
+            person: ana,
+            score: 0.9
+        })
+    );
+}
+
+#[test]
 fn resaving_the_same_automatic_decision_adds_no_history() {
     let dir = tempfile::tempdir().expect("tempdir");
     let project = new_project(&dir, "a.lumen");

@@ -3,21 +3,25 @@
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-use lumen_core::enrollment::{EnrollmentImage, ImageFeedback, enroll_person};
+use lumen_core::enrollment::{FolderImage, ImageFeedback, ImageOutcome, enroll_folder_person};
 use lumen_core::ports::FaceEngine;
 use lumen_engine::FastPhotoDecoder;
 use lumen_ingest::enrollment_folder::{list_images, list_person_folders};
+use lumen_ingest::scan::hash_file;
 
 use super::open_project;
 use crate::cli::EnrollArgs;
 use crate::engine::{CliEngine, build_engine};
 
-fn feedback_text(f: ImageFeedback) -> String {
-    match f {
-        ImageFeedback::Accepted => "Accepted".to_owned(),
-        ImageFeedback::NoFace => "NoFace".to_owned(),
-        ImageFeedback::MultipleFaces { count } => format!("MultipleFaces ({count})"),
-        ImageFeedback::TooSmall => "TooSmall".to_owned(),
+fn outcome_text(o: ImageOutcome) -> String {
+    match o {
+        ImageOutcome::Analyzed(ImageFeedback::Accepted) => "Accepted".to_owned(),
+        ImageOutcome::Analyzed(ImageFeedback::NoFace) => "NoFace".to_owned(),
+        ImageOutcome::Analyzed(ImageFeedback::MultipleFaces { count }) => {
+            format!("MultipleFaces ({count})")
+        }
+        ImageOutcome::Analyzed(ImageFeedback::TooSmall) => "TooSmall".to_owned(),
+        ImageOutcome::AlreadyEnrolled => "already enrolled".to_owned(),
     }
 }
 
@@ -34,37 +38,12 @@ pub fn run(args: &EnrollArgs) -> Result<ExitCode> {
     }
     let project = open_project(&args.project)?;
     let store = project.store();
-    let existing: Vec<String> = store
-        .people()?
-        .into_iter()
-        .map(|p| p.name.to_lowercase())
-        .collect();
-
-    let todo: Vec<_> = layout
-        .people
-        .iter()
-        .filter(|(person, _)| {
-            let known = existing.contains(&person.name.to_lowercase());
-            if known && !args.force {
-                println!(
-                    "{}: already enrolled, skipping (use --force to enroll again)",
-                    person.name
-                );
-            }
-            args.force || !known
-        })
-        .collect();
-    if todo.is_empty() {
-        println!("Nothing to enroll.");
-        return Ok(ExitCode::SUCCESS);
-    }
 
     let mut engine: CliEngine = build_engine(&args.engine)?;
     let active = store.active_model()?;
     match active.as_deref() {
         Some(model) if model != engine.model_id() => bail!(
-            "this project uses model {model}, but enrollment would use {}; \
-             samples of different models cannot be compared",
+            "this project uses model {model}, but enrollment would use {};              samples of different models cannot be compared",
             engine.model_id()
         ),
         Some(_) => {}
@@ -72,33 +51,40 @@ pub fn run(args: &EnrollArgs) -> Result<ExitCode> {
     }
 
     let decoder = FastPhotoDecoder::new(|_| None);
-    let mut enrolled = 0usize;
-    let mut without_samples = 0usize;
-    for (person, dir) in todo {
+    let (mut created, mut updated, mut without_samples) = (0usize, 0usize, 0usize);
+    for (person, dir) in &layout.people {
         let mut images = Vec::new();
-        let mut feedback_lines = Vec::new();
+        let mut lines = Vec::new();
         for path in list_images(dir)? {
             let file = path
                 .file_name()
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            match decoder.decode_path(&path) {
-                Ok(image) => images.push(EnrollmentImage {
+            let prepared = hash_file(&path).map_err(|e| e.to_string()).and_then(|key| {
+                decoder
+                    .decode_path(&path)
+                    .map(|image| (key, image))
+                    .map_err(|e| e.to_string())
+            });
+            match prepared {
+                Ok((content_key, image)) => images.push(FolderImage {
                     source: format!("{}/{file}", person.id),
+                    content_key,
                     image,
                 }),
-                Err(e) => feedback_lines.push(format!("  {file}: unreadable ({e})")),
+                Err(e) => lines.push(format!("  {file}: unreadable ({e})")),
             }
         }
-        let report = enroll_person(store, &mut engine, &person.name, None, &images)
-            .with_context(|| format!("enrolling {}", person.name))?;
-        for (image, fb) in images.iter().zip(&report.feedback) {
+        let report =
+            enroll_folder_person(store, &mut engine, &person.id, &person.name, None, &images)
+                .with_context(|| format!("enrolling {}", person.name))?;
+        for (image, outcome) in images.iter().zip(&report.outcomes) {
             let file = image.source.rsplit('/').next().unwrap_or(&image.source);
-            feedback_lines.push(format!("  {file}: {}", feedback_text(*fb)));
+            lines.push(format!("  {file}: {}", outcome_text(*outcome)));
         }
-        feedback_lines.sort();
-        match report.person {
-            Some(id) => {
-                enrolled += 1;
+        lines.sort();
+        match (report.person, report.created) {
+            (Some(id), true) => {
+                created += 1;
                 println!(
                     "{} (person {id}): {} of {} photos accepted",
                     person.name,
@@ -106,15 +92,31 @@ pub fn run(args: &EnrollArgs) -> Result<ExitCode> {
                     images.len()
                 );
             }
-            None => {
+            (Some(id), false) if report.accepted() == 0 => println!(
+                "{} (person {id}): up to date, {} photos already enrolled",
+                person.name,
+                report.already_enrolled()
+            ),
+            (Some(id), false) => {
+                updated += 1;
+                println!(
+                    "{} (person {id}): {} new photos added, {} already enrolled",
+                    person.name,
+                    report.accepted(),
+                    report.already_enrolled()
+                );
+            }
+            (None, _) => {
                 without_samples += 1;
                 println!("{}: NOT enrolled, no usable photo", person.name);
             }
         }
-        for line in feedback_lines {
+        for line in lines {
             println!("{line}");
         }
     }
-    println!("Enrolled {enrolled} people, {without_samples} without usable photos.");
+    println!(
+        "Enrolled {created} new people, added photos to {updated} existing,          {without_samples} without usable photos."
+    );
     Ok(ExitCode::SUCCESS)
 }

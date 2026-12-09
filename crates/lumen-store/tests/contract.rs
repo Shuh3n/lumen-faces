@@ -1,11 +1,15 @@
 //! Contract suite: the same scenarios run against `FakeStore` and
 //! `SqliteStore`, so their behavior provably matches.
 
-use lumen_core::face::Embedding;
+use lumen_core::content_key::ContentKey;
+use lumen_core::enrollment::EnrollmentStore;
+use lumen_core::face::{Embedding, FaceQuality};
 use lumen_core::ids::{FaceId, PersonId, PhotoId};
 use lumen_core::matching::{MatchDecision, MatchPolicy, decide};
 use lumen_core::photo::{MAX_ATTEMPTS, Photo, PhotoStatus, TransitionError};
 use lumen_core::ports::{ProjectStore, StatusCounts, StoreError};
+use lumen_core::rematch::rematch;
+use lumen_core::review::{DecisionKind, ReviewStore, UserDecision};
 use lumen_core::testing::{FakeStore, face};
 use lumen_store::Project;
 
@@ -13,6 +17,8 @@ use lumen_store::Project;
 /// scenarios can seed and inspect it.
 trait Harness {
     fn store(&self) -> &dyn ProjectStore;
+    fn review(&self) -> &dyn ReviewStore;
+    fn enrollment(&self) -> &dyn EnrollmentStore;
     fn add_photos(&self, n: usize) -> Vec<PhotoId>;
     fn photo(&self, id: PhotoId) -> Photo;
     fn face_ids(&self, photo: PhotoId) -> Vec<FaceId>;
@@ -33,6 +39,12 @@ impl FakeHarness {
 
 impl Harness for FakeHarness {
     fn store(&self) -> &dyn ProjectStore {
+        &self.0
+    }
+    fn review(&self) -> &dyn ReviewStore {
+        &self.0
+    }
+    fn enrollment(&self) -> &dyn EnrollmentStore {
         &self.0
     }
     fn add_photos(&self, n: usize) -> Vec<PhotoId> {
@@ -76,6 +88,12 @@ impl SqliteHarness {
 
 impl Harness for SqliteHarness {
     fn store(&self) -> &dyn ProjectStore {
+        self.project.store()
+    }
+    fn review(&self) -> &dyn ReviewStore {
+        self.project.store()
+    }
+    fn enrollment(&self) -> &dyn EnrollmentStore {
         self.project.store()
     }
     fn add_photos(&self, n: usize) -> Vec<PhotoId> {
@@ -496,6 +514,555 @@ fn unknown_decisions_keep_their_best_guess(h: &dyn Harness) {
     assert_eq!(h.decision(id), Some(without));
 }
 
+// ------------------------------------------------------- review (milestone M3)
+
+/// People and faces for the review scenarios.
+struct Seed {
+    ana: PersonId,
+    bea: PersonId,
+    /// One photo's faces, in creation order. Embeddings are all `[1, 0]`.
+    faces: Vec<FaceId>,
+    photo: PhotoId,
+}
+
+/// Creates Ana (lower id), Bea and `n` faces in one photo. Face `i` has a box
+/// of `100 + i` px, except face 0 which is only 20 px (low quality).
+fn seed(h: &dyn Harness, n: usize) -> Seed {
+    let added = h.add_photos(1);
+    h.store().claim_next(None, 1).expect("claim");
+    let faces = (0..n)
+        .map(|i| face(&[1.0, 0.0], if i == 0 { 20.0 } else { 100.0 + i as f32 }))
+        .collect();
+    h.store().complete(added[0], faces, "m1").expect("complete");
+    let ana = h.store().add_person("Ana", None).expect("ana");
+    let bea = h.store().add_person("Bea", None).expect("bea");
+    Seed {
+        ana,
+        bea,
+        faces: h.face_ids(added[0]),
+        photo: added[0],
+    }
+}
+
+fn review_decision(candidates: &[(PersonId, f32)]) -> MatchDecision {
+    MatchDecision::Review {
+        candidates: candidates.to_vec(),
+    }
+}
+
+/// f0 Review [bea .5, ana .4], f1 Review [ana .6], f2 Review [ana .7, bea .3],
+/// f3 Unknown best (bea .2), f4 Auto ana .9, f5 Review [bea .55].
+fn seed_queue(h: &dyn Harness) -> Seed {
+    let s = seed(h, 6);
+    let (ana, bea, f) = (s.ana, s.bea, &s.faces);
+    h.store()
+        .save_decisions(vec![
+            (f[0], review_decision(&[(bea, 0.5), (ana, 0.4)])),
+            (f[1], review_decision(&[(ana, 0.6)])),
+            (f[2], review_decision(&[(ana, 0.7), (bea, 0.3)])),
+            (
+                f[3],
+                MatchDecision::Unknown {
+                    best: Some((bea, 0.2)),
+                },
+            ),
+            (
+                f[4],
+                MatchDecision::Auto {
+                    person: ana,
+                    score: 0.9,
+                },
+            ),
+            (f[5], review_decision(&[(bea, 0.55)])),
+        ])
+        .expect("save decisions");
+    s
+}
+
+fn queue_ids(h: &dyn Harness, unknown: bool) -> Vec<FaceId> {
+    h.review()
+        .review_queue(unknown, 0, 100)
+        .expect("queue")
+        .items
+        .iter()
+        .map(|i| i.face_id)
+        .collect()
+}
+
+fn gallery_ids(h: &dyn Harness, person: PersonId) -> Vec<FaceId> {
+    h.review()
+        .person_gallery(person, 0, 100)
+        .expect("gallery")
+        .items
+        .iter()
+        .map(|i| i.face_id)
+        .collect()
+}
+
+fn review_queue_groups_by_top_candidate_and_orders_by_score(h: &dyn Harness) {
+    let s = seed_queue(h);
+    let f = &s.faces;
+    // Ana's group (best score first), then Bea's group; the unknown last.
+    assert_eq!(queue_ids(h, false), vec![f[2], f[1], f[5], f[0]]);
+    assert_eq!(queue_ids(h, true), vec![f[2], f[1], f[5], f[0], f[3]]);
+    assert_eq!(h.review().review_queue(false, 0, 100).expect("q").total, 4);
+    assert_eq!(h.review().review_queue(true, 0, 100).expect("q").total, 5);
+}
+
+fn review_items_carry_geometry_quality_and_named_candidates(h: &dyn Harness) {
+    let s = seed_queue(h);
+    let page = h.review().review_queue(true, 0, 100).expect("queue");
+    let item = page
+        .items
+        .iter()
+        .find(|i| i.face_id == s.faces[0])
+        .expect("f0");
+    assert_eq!(item.photo_id, s.photo);
+    assert_eq!(item.decision, DecisionKind::Review);
+    assert_eq!(item.quality, FaceQuality::LowQuality);
+    assert_eq!((item.bbox.width, item.bbox.height), (20.0, 20.0));
+    let got: Vec<_> = item
+        .candidates
+        .iter()
+        .map(|c| (c.person, c.name.as_str(), c.score))
+        .collect();
+    assert_eq!(got, vec![(s.bea, "Bea", 0.5), (s.ana, "Ana", 0.4)]);
+    let unknown = page
+        .items
+        .iter()
+        .find(|i| i.face_id == s.faces[3])
+        .expect("f3");
+    assert_eq!(unknown.decision, DecisionKind::Unknown);
+    assert_eq!(unknown.candidates.len(), 1);
+    assert_eq!(unknown.quality, FaceQuality::Good);
+}
+
+fn review_queue_pages_without_losing_the_total(h: &dyn Harness) {
+    let s = seed_queue(h);
+    let f = &s.faces;
+    let page = h.review().review_queue(false, 1, 2).expect("page");
+    assert_eq!(page.total, 4);
+    assert_eq!(
+        page.items.iter().map(|i| i.face_id).collect::<Vec<_>>(),
+        vec![f[1], f[5]]
+    );
+    let past = h.review().review_queue(false, 10, 5).expect("past the end");
+    assert!(past.items.is_empty());
+    assert_eq!(past.total, 4);
+    assert!(
+        h.review()
+            .review_queue(false, 0, 0)
+            .expect("zero")
+            .items
+            .is_empty()
+    );
+}
+
+fn skip_sends_a_face_to_the_end_and_undo_brings_it_back(h: &dyn Harness) {
+    let s = seed_queue(h);
+    let f = &s.faces;
+    h.review().decide(f[2], UserDecision::Skip).expect("skip");
+    assert_eq!(queue_ids(h, false), vec![f[1], f[5], f[0], f[2]]);
+    assert_eq!(h.review().undo_depth().expect("depth"), 1);
+    // Skipping twice, or skipping a face that is not in the queue, is a no-op.
+    h.review().decide(f[2], UserDecision::Skip).expect("again");
+    h.review()
+        .decide(f[4], UserDecision::Skip)
+        .expect("auto face");
+    assert_eq!(h.review().undo_depth().expect("depth"), 1);
+    assert_eq!(h.review().undo(1).expect("undo"), vec![f[2]]);
+    assert_eq!(queue_ids(h, false), vec![f[2], f[1], f[5], f[0]]);
+}
+
+fn confirm_moves_a_face_from_the_queue_to_the_gallery(h: &dyn Harness) {
+    let s = seed_queue(h);
+    let f = &s.faces;
+    h.review()
+        .decide(f[1], UserDecision::Confirm(s.ana))
+        .expect("confirm");
+    assert_eq!(queue_ids(h, false), vec![f[2], f[5], f[0]]);
+    let gallery = h.review().person_gallery(s.ana, 0, 100).expect("gallery");
+    assert_eq!(gallery.total, 2);
+    // Automatic first, manual after.
+    let got: Vec<_> = gallery
+        .items
+        .iter()
+        .map(|i| (i.face_id, i.source, i.score))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (f[4], DecisionKind::Auto, Some(0.9)),
+            (f[1], DecisionKind::Manual, Some(0.6)),
+        ]
+    );
+    assert_eq!(gallery.items[0].photo_id, s.photo);
+    assert_eq!(gallery.items[0].bbox.width, 104.0);
+    assert!(gallery_ids(h, s.bea).is_empty());
+}
+
+fn gallery_lists_the_weakest_automatic_matches_first_and_pages(h: &dyn Harness) {
+    let s = seed(h, 4);
+    let f = &s.faces;
+    h.store()
+        .save_decisions(vec![
+            (
+                f[0],
+                MatchDecision::Auto {
+                    person: s.ana,
+                    score: 0.9,
+                },
+            ),
+            (
+                f[1],
+                MatchDecision::Auto {
+                    person: s.ana,
+                    score: 0.6,
+                },
+            ),
+            (
+                f[2],
+                MatchDecision::Auto {
+                    person: s.ana,
+                    score: 0.75,
+                },
+            ),
+            (
+                f[3],
+                MatchDecision::Auto {
+                    person: s.bea,
+                    score: 0.1,
+                },
+            ),
+        ])
+        .expect("save");
+    assert_eq!(gallery_ids(h, s.ana), vec![f[1], f[2], f[0]]);
+    let page = h.review().person_gallery(s.ana, 1, 1).expect("page");
+    assert_eq!(page.total, 3);
+    assert_eq!(
+        page.items.iter().map(|i| i.face_id).collect::<Vec<_>>(),
+        vec![f[2]]
+    );
+}
+
+fn rejecting_a_face_removes_it_from_the_gallery(h: &dyn Harness) {
+    let s = seed_queue(h);
+    let f = &s.faces;
+    h.review()
+        .decide(f[4], UserDecision::Reject)
+        .expect("reject");
+    assert!(gallery_ids(h, s.ana).is_empty());
+    assert!(
+        !queue_ids(h, true).contains(&f[4]),
+        "rejected faces are not reviewed again"
+    );
+    assert!(
+        h.store()
+            .faces_for_matching()
+            .expect("faces")
+            .iter()
+            .all(|x| x.0 != f[4])
+    );
+}
+
+fn reassigning_replaces_the_previous_person(h: &dyn Harness) {
+    let s = seed_queue(h);
+    let f = &s.faces;
+    h.review()
+        .decide(f[0], UserDecision::Confirm(s.ana))
+        .expect("ana");
+    assert_eq!(gallery_ids(h, s.ana).len(), 2);
+    h.review()
+        .decide(f[0], UserDecision::Confirm(s.bea))
+        .expect("bea");
+    assert!(!gallery_ids(h, s.ana).contains(&f[0]));
+    let bea = h.review().person_gallery(s.bea, 0, 10).expect("gallery");
+    assert_eq!(bea.items.len(), 1);
+    assert_eq!(bea.items[0].face_id, f[0]);
+    assert_eq!(
+        bea.items[0].score,
+        Some(0.5),
+        "the score Bea had as a suggestion"
+    );
+    // Rejecting a manually assigned face works too, and the gallery empties.
+    h.review()
+        .decide(f[0], UserDecision::Reject)
+        .expect("reject");
+    assert!(gallery_ids(h, s.bea).is_empty());
+}
+
+fn undo_reverts_the_newest_decisions_first_across_faces(h: &dyn Harness) {
+    let s = seed_queue(h);
+    let f = &s.faces;
+    let before = queue_ids(h, true);
+    h.review()
+        .decide(f[1], UserDecision::Confirm(s.ana))
+        .expect("1");
+    h.review().decide(f[2], UserDecision::Reject).expect("2");
+    h.review().decide(f[0], UserDecision::Skip).expect("3");
+    h.review()
+        .decide(f[1], UserDecision::Confirm(s.bea))
+        .expect("4");
+    assert_eq!(h.review().undo_depth().expect("depth"), 4);
+
+    assert_eq!(h.review().undo(2).expect("undo"), vec![f[1], f[0]]);
+    assert_eq!(h.review().undo_depth().expect("depth"), 2);
+    // f1 is back to Ana (manual), f0 no longer skipped.
+    assert_eq!(gallery_ids(h, s.ana), vec![f[4], f[1]]);
+    assert!(gallery_ids(h, s.bea).is_empty());
+    assert!(queue_ids(h, false).contains(&f[0]));
+
+    // Asking for more than there is just drains the stack.
+    assert_eq!(h.review().undo(50).expect("undo"), vec![f[2], f[1]]);
+    assert_eq!(h.review().undo_depth().expect("depth"), 0);
+    assert!(h.review().undo(3).expect("empty").is_empty());
+    assert_eq!(queue_ids(h, true), before, "everything is back as it was");
+    assert_eq!(gallery_ids(h, s.ana), vec![f[4]]);
+}
+
+fn undoing_the_first_decision_of_a_face_removes_it(h: &dyn Harness) {
+    let s = seed(h, 1);
+    let f = s.faces[0];
+    h.review()
+        .decide(f, UserDecision::Confirm(s.ana))
+        .expect("confirm");
+    assert_eq!(gallery_ids(h, s.ana), vec![f]);
+    assert!(h.store().faces_for_matching().expect("faces").is_empty());
+    h.review().undo(1).expect("undo");
+    assert!(gallery_ids(h, s.ana).is_empty());
+    let back: Vec<_> = h
+        .store()
+        .faces_for_matching()
+        .expect("faces")
+        .iter()
+        .map(|x| x.0)
+        .collect();
+    assert_eq!(
+        back,
+        vec![f],
+        "an undone face is eligible for matching again"
+    );
+}
+
+fn unchanged_decisions_leave_no_undo_entries(h: &dyn Harness) {
+    let s = seed_queue(h);
+    let f = &s.faces;
+    h.review()
+        .decide(f[1], UserDecision::Confirm(s.ana))
+        .expect("confirm");
+    h.review()
+        .decide(f[1], UserDecision::Confirm(s.ana))
+        .expect("same again");
+    h.review()
+        .decide(f[2], UserDecision::Reject)
+        .expect("reject");
+    h.review()
+        .decide(f[2], UserDecision::Reject)
+        .expect("same again");
+    assert_eq!(h.review().undo_depth().expect("depth"), 2);
+}
+
+fn unknown_faces_and_people_are_refused_without_side_effects(h: &dyn Harness) {
+    let s = seed_queue(h);
+    let ghost_face = FaceId(9_999);
+    let ghost_person = PersonId(9_999);
+    assert!(matches!(
+        h.review().decide(ghost_face, UserDecision::Reject),
+        Err(StoreError::Backend(_))
+    ));
+    assert!(matches!(
+        h.review()
+            .decide(s.faces[0], UserDecision::Confirm(ghost_person)),
+        Err(StoreError::Backend(_))
+    ));
+    assert_eq!(h.review().undo_depth().expect("depth"), 0);
+    assert!(queue_ids(h, false).contains(&s.faces[0]));
+}
+
+fn user_decisions_survive_rematch_and_rematch_never_enters_the_undo_stack(h: &dyn Harness) {
+    let s = seed(h, 3);
+    let f = &s.faces;
+    h.store()
+        .add_enrollment_sample(
+            s.ana,
+            &Embedding::new(vec![1.0, 0.0]).expect("emb"),
+            "a.jpg",
+        )
+        .expect("ana sample");
+    h.store()
+        .add_enrollment_sample(
+            s.bea,
+            &Embedding::new(vec![0.0, 1.0]).expect("emb"),
+            "b.jpg",
+        )
+        .expect("bea sample");
+    h.review()
+        .decide(f[0], UserDecision::Confirm(s.bea))
+        .expect("manual");
+    h.review()
+        .decide(f[1], UserDecision::Reject)
+        .expect("reject");
+
+    let policy = MatchPolicy::new(0.8, 0.5, 0.1).expect("policy");
+    let summary = rematch(h.store(), &policy).expect("rematch");
+    assert_eq!(
+        summary.auto + summary.review + summary.unknown,
+        1,
+        "only f2 is matched"
+    );
+    assert_eq!(
+        gallery_ids(h, s.bea),
+        vec![f[0]],
+        "the manual choice stands"
+    );
+    // f2 (low quality? no: 102 px) is auto-assigned to Ana; the rejected f1 is not.
+    assert_eq!(gallery_ids(h, s.ana), vec![f[2]]);
+    assert_eq!(h.review().undo_depth().expect("depth"), 2);
+
+    // Rematching again, with other thresholds, still leaves them alone.
+    let strict = MatchPolicy::new(0.99, 0.98, 0.0).expect("policy");
+    rematch(h.store(), &strict).expect("rematch");
+    assert_eq!(gallery_ids(h, s.bea), vec![f[0]]);
+    assert!(!queue_ids(h, true).contains(&f[1]));
+    assert_eq!(h.review().undo_depth().expect("depth"), 2);
+}
+
+fn labeled_scores_follow_confirmations_rejections_and_undo(h: &dyn Harness) {
+    let s = seed_queue(h);
+    let f = &s.faces;
+    let sorted = |mut v: Vec<f32>| {
+        v.sort_by(f32::total_cmp);
+        v
+    };
+    // Confirmed with the suggested person: the suggestion's score is a positive.
+    h.review()
+        .decide(f[1], UserDecision::Confirm(s.ana))
+        .expect("confirm");
+    // Rejected review face: its top suggestion (.3 is not top; f2's top is .7).
+    h.review()
+        .decide(f[2], UserDecision::Reject)
+        .expect("reject review");
+    // Rejected auto face: the auto score is a negative.
+    h.review()
+        .decide(f[4], UserDecision::Reject)
+        .expect("reject auto");
+    // Confirmed with someone who was not suggested: no score, no label.
+    h.review()
+        .decide(f[5], UserDecision::Confirm(s.ana))
+        .expect("confirm other");
+    let labels = h.review().labeled_scores().expect("labels");
+    assert_eq!(sorted(labels.positives.clone()), vec![0.6]);
+    assert_eq!(sorted(labels.negatives.clone()), vec![0.7, 0.9]);
+
+    h.review().undo(3).expect("undo");
+    let labels = h.review().labeled_scores().expect("labels");
+    assert_eq!(sorted(labels.positives), vec![0.6]);
+    assert!(labels.negatives.is_empty());
+}
+
+fn thresholds_are_stored_replaced_and_cleared(h: &dyn Harness) {
+    let r = h.review();
+    assert_eq!(r.thresholds().expect("none yet"), None);
+    let first = MatchPolicy::new(0.61, 0.33, 0.07).expect("policy");
+    r.set_thresholds(&first).expect("set");
+    assert_eq!(r.thresholds().expect("get"), Some(first));
+    let second = MatchPolicy::new(0.5, 0.5, 0.0).expect("policy");
+    r.set_thresholds(&second).expect("replace");
+    assert_eq!(r.thresholds().expect("get"), Some(second));
+    r.clear_thresholds().expect("clear");
+    assert_eq!(r.thresholds().expect("cleared"), None);
+    r.clear_thresholds().expect("clearing nothing is fine");
+}
+
+// ----------------------------------------------------- enrollment by folder id
+
+fn key(n: u8) -> ContentKey {
+    ContentKey::from_bytes([n; 32])
+}
+
+fn emb(values: &[f32]) -> Embedding {
+    Embedding::new(values.to_vec()).expect("embedding")
+}
+
+fn people_are_found_again_by_folder_id(h: &dyn Harness) {
+    let e = h.enrollment();
+    assert_eq!(
+        e.find_person_for_folder("001", "Ana Perez").expect("find"),
+        None
+    );
+    let ana = e
+        .add_person_with_ref("Ana Perez", Some("A"), "001")
+        .expect("add");
+    let bea = e.add_person_with_ref("Bea Gil", None, "002").expect("add");
+    assert_eq!(
+        e.find_person_for_folder("001", "whatever").expect("find"),
+        Some(ana)
+    );
+    assert_eq!(
+        e.find_person_for_folder("002", "whatever").expect("find"),
+        Some(bea)
+    );
+    assert_eq!(
+        e.find_person_for_folder("003", "Ana Perez").expect("find"),
+        None,
+        "a person that already has another folder id is not adopted by name"
+    );
+}
+
+fn people_enrolled_without_a_folder_id_are_adopted_by_name(h: &dyn Harness) {
+    let e = h.enrollment();
+    let legacy = h.store().add_person("María López", None).expect("legacy");
+    let other = h.store().add_person("Someone Else", None).expect("other");
+    assert_eq!(
+        e.find_person_for_folder("007", "maría lópez")
+            .expect("adopt"),
+        Some(legacy)
+    );
+    // Now tied to 007: found by id, and not adoptable again by another folder.
+    assert_eq!(
+        e.find_person_for_folder("007", "x").expect("find"),
+        Some(legacy)
+    );
+    assert_eq!(
+        e.find_person_for_folder("008", "María López")
+            .expect("find"),
+        None
+    );
+    assert_ne!(Some(other), Some(legacy));
+}
+
+fn enrollment_samples_are_idempotent_by_content_key_per_person(h: &dyn Harness) {
+    let e = h.enrollment();
+    let ana = e.add_person_with_ref("Ana", None, "001").expect("ana");
+    let bea = e.add_person_with_ref("Bea", None, "002").expect("bea");
+    assert!(!e.has_enrollment_sample(ana, &key(1)).expect("has"));
+    assert!(
+        e.add_keyed_enrollment_sample(ana, &emb(&[1.0, 0.0]), "001/a.jpg", &key(1))
+            .expect("add")
+    );
+    assert!(e.has_enrollment_sample(ana, &key(1)).expect("has"));
+    assert!(
+        !e.add_keyed_enrollment_sample(ana, &emb(&[1.0, 0.0]), "001/copy.jpg", &key(1))
+            .expect("dup")
+    );
+    assert!(
+        e.add_keyed_enrollment_sample(ana, &emb(&[0.8, 0.6]), "001/b.jpg", &key(2))
+            .expect("add")
+    );
+    // Another person may use the same file.
+    assert!(
+        e.add_keyed_enrollment_sample(bea, &emb(&[0.0, 1.0]), "002/a.jpg", &key(1))
+            .expect("add")
+    );
+    // Samples reach the gallery used for matching; the duplicate did not.
+    let policy = MatchPolicy::new(0.8, 0.5, 0.1).expect("policy");
+    let g = h.store().gallery().expect("gallery");
+    assert!(matches!(
+        decide(&emb(&[0.8, 0.6]), FaceQuality::Good, &g, &policy),
+        MatchDecision::Auto { person, .. } if person == ana
+    ));
+}
+
 macro_rules! contract_tests {
     ($module:ident, $make:expr) => {
         mod $module {
@@ -522,6 +1089,24 @@ macro_rules! contract_tests {
                 save_decisions_persist_and_update,
                 manual_decisions_are_never_overwritten_and_leave_matching,
                 unknown_decisions_keep_their_best_guess,
+                review_queue_groups_by_top_candidate_and_orders_by_score,
+                review_items_carry_geometry_quality_and_named_candidates,
+                review_queue_pages_without_losing_the_total,
+                skip_sends_a_face_to_the_end_and_undo_brings_it_back,
+                confirm_moves_a_face_from_the_queue_to_the_gallery,
+                gallery_lists_the_weakest_automatic_matches_first_and_pages,
+                rejecting_a_face_removes_it_from_the_gallery,
+                reassigning_replaces_the_previous_person,
+                undo_reverts_the_newest_decisions_first_across_faces,
+                undoing_the_first_decision_of_a_face_removes_it,
+                unchanged_decisions_leave_no_undo_entries,
+                unknown_faces_and_people_are_refused_without_side_effects,
+                user_decisions_survive_rematch_and_rematch_never_enters_the_undo_stack,
+                labeled_scores_follow_confirmations_rejections_and_undo,
+                thresholds_are_stored_replaced_and_cleared,
+                people_are_found_again_by_folder_id,
+                people_enrolled_without_a_folder_id_are_adopted_by_name,
+                enrollment_samples_are_idempotent_by_content_key_per_person,
             ]);
         }
     };

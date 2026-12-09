@@ -13,7 +13,7 @@ fast_image_resize = "6"
 jpeg-decoder = { version = "0.3", default-features = false }
 zune-jpeg = "0.5"
 zune-core = "0.5"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [dev-dependencies]
 clap = { version = "4", features = ["derive"] }

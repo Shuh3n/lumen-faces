@@ -6,12 +6,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use lumen_core::calibration::LabeledScores;
 use lumen_core::content_key::ContentKey;
+use lumen_core::enrollment::EnrollmentStore;
 use lumen_core::face::{AnalyzedFace, BoundingBox, Detection, Embedding, FaceQuality};
 use lumen_core::ids::{FaceId, PersonId, PhotoId, RootId};
-use lumen_core::matching::{Gallery, MatchDecision};
+use lumen_core::matching::{Gallery, MatchDecision, MatchPolicy};
 use lumen_core::photo::{Photo, PhotoEvent, PhotoStatus, transition};
 use lumen_core::ports::{ProjectStore, StatusCounts, StoreError};
+use lumen_core::review::{
+    Candidate, DecisionKind, GalleryItem, GalleryPage, ReviewItem, ReviewPage, ReviewStore,
+    UserDecision,
+};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
@@ -59,6 +65,16 @@ impl AssignmentSource {
             "rejected" => Self::Rejected,
             other => return Err(backend(format!("unknown assignment source {other:?}"))),
         })
+    }
+
+    fn kind(self) -> DecisionKind {
+        match self {
+            Self::Auto => DecisionKind::Auto,
+            Self::Review => DecisionKind::Review,
+            Self::Unknown => DecisionKind::Unknown,
+            Self::Manual => DecisionKind::Manual,
+            Self::Rejected => DecisionKind::Rejected,
+        }
     }
 
     /// Human decisions are never overwritten by automatic matching.
@@ -249,7 +265,7 @@ fn embedding_from_blob(blob: &[u8]) -> Result<Embedding, StoreError> {
         .map_err(|e| backend(format!("corrupt embedding: {e}")))
 }
 
-fn limit(n: usize) -> i64 {
+fn to_i64(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
@@ -322,7 +338,7 @@ fn write_assignment(
     for (rank, (candidate, score)) in candidates.iter().enumerate() {
         conn.execute(
             q::CANDIDATE_INSERT,
-            params![face.0, limit(rank), candidate.0, f64::from(*score)],
+            params![face.0, to_i64(rank), candidate.0, f64::from(*score)],
         )
         .map_err(db("write candidate"))?;
     }
@@ -342,6 +358,162 @@ fn write_assignment(
         .map_err(db("write history"))?;
     }
     Ok(())
+}
+
+/// An assignment row with its skip marker.
+#[derive(Clone, Copy)]
+struct FullAssignment {
+    source: AssignmentSource,
+    person: Option<PersonId>,
+    score: Option<f32>,
+    skipped_at: Option<i64>,
+}
+
+fn full_assignment(conn: &Connection, face: FaceId) -> Result<Option<FullAssignment>, StoreError> {
+    type Row = (String, Option<i64>, Option<f64>, Option<i64>);
+    let row: Option<Row> = conn
+        .query_row(q::ASSIGNMENT_GET_FULL, [face.0], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+        .optional()
+        .map_err(db("read assignment"))?;
+    row.map(|(source, person, score, skipped_at)| {
+        Ok(FullAssignment {
+            source: AssignmentSource::parse(&source)?,
+            person: person.map(PersonId),
+            score: score.map(|s| s as f32),
+            skipped_at,
+        })
+    })
+    .transpose()
+}
+
+fn exists(conn: &Connection, sql: &str, id: i64, what: &str) -> Result<(), StoreError> {
+    let found: Option<i64> = conn
+        .query_row(sql, [id], |r| r.get(0))
+        .optional()
+        .map_err(db("check existence"))?;
+    found
+        .map(|_| ())
+        .ok_or_else(|| backend(format!("{what} {id} not found")))
+}
+
+fn insert_user_history(
+    conn: &Connection,
+    face: FaceId,
+    old: Option<FullAssignment>,
+    new_source: AssignmentSource,
+    new_person: Option<PersonId>,
+    at: i64,
+) -> Result<(), StoreError> {
+    conn.execute(
+        q::USER_HISTORY_INSERT,
+        params![
+            face.0,
+            old.map(|o| o.source.as_str()),
+            old.and_then(|o| o.person).map(|p| p.0),
+            new_source.as_str(),
+            new_person.map(|p| p.0),
+            at,
+            old.and_then(|o| o.score).map(f64::from),
+            old.and_then(|o| o.skipped_at),
+        ],
+    )
+    .map_err(db("write history"))?;
+    Ok(())
+}
+
+/// Applies a user decision. Candidates are left untouched so the queue,
+/// candidate scores and undo keep their information.
+fn user_decide(conn: &Connection, face: FaceId, decision: UserDecision) -> Result<(), StoreError> {
+    exists(conn, q::FACE_EXISTS, face.0, "face")?;
+    let old = full_assignment(conn, face)?;
+    let at = now();
+    let (source, person, score) = match decision {
+        UserDecision::Confirm(person) => {
+            exists(conn, q::PERSON_EXISTS, person.0, "person")?;
+            if old.is_some_and(|o| o.source == AssignmentSource::Manual && o.person == Some(person))
+            {
+                return Ok(());
+            }
+            let score = match old {
+                Some(o) if o.source == AssignmentSource::Auto && o.person == Some(person) => {
+                    o.score
+                }
+                _ => conn
+                    .query_row(q::CANDIDATE_SCORE, params![face.0, person.0], |r| {
+                        r.get::<_, f64>(0)
+                    })
+                    .optional()
+                    .map_err(db("read candidate score"))?
+                    .map(|s| s as f32),
+            };
+            (AssignmentSource::Manual, Some(person), score)
+        }
+        UserDecision::Reject => {
+            if old.is_some_and(|o| o.source == AssignmentSource::Rejected) {
+                return Ok(());
+            }
+            (AssignmentSource::Rejected, None, old.and_then(|o| o.score))
+        }
+        UserDecision::Skip => {
+            let Some(o) = old else {
+                return Ok(());
+            };
+            let queued = matches!(
+                o.source,
+                AssignmentSource::Review | AssignmentSource::Unknown
+            );
+            if !queued || o.skipped_at.is_some() {
+                return Ok(());
+            }
+            conn.execute(q::ASSIGNMENT_SET_SKIPPED, params![face.0, at])
+                .map_err(db("mark skipped"))?;
+            return insert_user_history(conn, face, old, o.source, o.person, at);
+        }
+    };
+    conn.execute(
+        q::ASSIGNMENT_USER_UPSERT,
+        params![
+            face.0,
+            person.map(|p| p.0),
+            score.map(f64::from),
+            source.as_str(),
+            at,
+            None::<i64>
+        ],
+    )
+    .map_err(db("write assignment"))?;
+    insert_user_history(conn, face, old, source, person, at)
+}
+
+fn bbox_from_row(r: &Row<'_>, first: usize) -> rusqlite::Result<BoundingBox> {
+    Ok(BoundingBox {
+        x: r.get::<_, f64>(first)? as f32,
+        y: r.get::<_, f64>(first + 1)? as f32,
+        width: r.get::<_, f64>(first + 2)? as f32,
+        height: r.get::<_, f64>(first + 3)? as f32,
+    })
+}
+
+fn count(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<usize, StoreError> {
+    let n: i64 = conn
+        .query_row(sql, params, |r| r.get(0))
+        .map_err(db("count rows"))?;
+    Ok(usize::try_from(n).unwrap_or(0))
+}
+
+fn parse_thresholds(text: &str) -> Result<MatchPolicy, StoreError> {
+    let parts: Vec<f32> = text
+        .split(',')
+        .map(|p| p.parse::<f32>())
+        .collect::<Result<_, _>>()
+        .map_err(|_| backend(format!("corrupt thresholds {text:?}")))?;
+    let [t_high, t_low, margin] = parts[..] else {
+        return Err(backend(format!("corrupt thresholds {text:?}")));
+    };
+    MatchPolicy::new(t_high, t_low, margin)
+        .map_err(|_| backend(format!("corrupt thresholds {text:?}")))
 }
 
 // ------------------------------------------------------------------ store
@@ -729,19 +901,17 @@ impl SqliteStore {
 
     /// Human decision: `Some(person)` assigns the face, `None` rejects it
     /// ("not any known person"). Either way automatic matching leaves the
-    /// face alone from now on, and the change lands in the history.
+    /// face alone from now on, and the change lands in the history and the
+    /// undo stack. Same as [`ReviewStore::decide`].
     pub fn set_manual_decision(
         &self,
         face: FaceId,
         person: Option<PersonId>,
     ) -> Result<(), StoreError> {
-        self.write(|tx| {
-            let source = match person {
-                Some(_) => AssignmentSource::Manual,
-                None => AssignmentSource::Rejected,
-            };
-            write_assignment(tx, face, (source, person, None, vec![]))
-        })
+        self.decide(
+            face,
+            person.map_or(UserDecision::Reject, UserDecision::Confirm),
+        )
     }
 
     /// Decision history of a face, oldest first.
@@ -811,7 +981,7 @@ impl ProjectStore for SqliteStore {
                     .prepare(q::PHOTOS_CLAIMABLE)
                     .map_err(db("select claimable photos"))?;
                 stmt.query_map(
-                    params![after.map_or(i64::MIN, |a| a.0), limit(n)],
+                    params![after.map_or(i64::MIN, |a| a.0), to_i64(n)],
                     photo_from_row,
                 )
                 .map_err(db("select claimable photos"))?
@@ -990,6 +1160,304 @@ impl ProjectStore for SqliteStore {
                 write_assignment(tx, *face, encode(decision))?;
             }
             Ok(())
+        })
+    }
+}
+
+impl ReviewStore for SqliteStore {
+    fn review_queue(
+        &self,
+        include_unknown: bool,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ReviewPage, StoreError> {
+        self.read(|conn| {
+            let total = count(conn, q::REVIEW_QUEUE_TOTAL, [include_unknown])?;
+            let rows: Vec<(FaceId, PhotoId, BoundingBox, String, String)> = conn
+                .prepare(q::REVIEW_QUEUE)
+                .map_err(db("read review queue"))?
+                .query_map(
+                    params![include_unknown, to_i64(limit), to_i64(offset)],
+                    |r| {
+                        Ok((
+                            FaceId(r.get(0)?),
+                            PhotoId(r.get(1)?),
+                            bbox_from_row(r, 2)?,
+                            r.get(6)?,
+                            r.get(7)?,
+                        ))
+                    },
+                )
+                .map_err(db("read review queue"))?
+                .collect::<Result<_, _>>()
+                .map_err(db("read review row"))?;
+            let mut names = conn
+                .prepare(q::CANDIDATES_NAMED)
+                .map_err(db("read candidates"))?;
+            let mut items = Vec::with_capacity(rows.len());
+            for (face_id, photo_id, bbox, quality, source) in rows {
+                let candidates = names
+                    .query_map([face_id.0], |r| {
+                        Ok(Candidate {
+                            person: PersonId(r.get(0)?),
+                            name: r.get(1)?,
+                            score: r.get::<_, f64>(2)? as f32,
+                        })
+                    })
+                    .map_err(db("read candidates"))?
+                    .collect::<Result<_, _>>()
+                    .map_err(db("read candidate row"))?;
+                items.push(ReviewItem {
+                    face_id,
+                    photo_id,
+                    bbox,
+                    quality: parse_quality(&quality)?,
+                    decision: AssignmentSource::parse(&source)?.kind(),
+                    candidates,
+                });
+            }
+            Ok(ReviewPage { items, total })
+        })
+    }
+
+    fn person_gallery(
+        &self,
+        person: PersonId,
+        offset: usize,
+        limit: usize,
+    ) -> Result<GalleryPage, StoreError> {
+        self.read(|conn| {
+            let total = count(conn, q::GALLERY_TOTAL, [person.0])?;
+            let rows: Vec<(FaceId, PhotoId, BoundingBox, String, String, Option<f64>)> = conn
+                .prepare(q::GALLERY)
+                .map_err(db("read gallery"))?
+                .query_map(params![person.0, to_i64(limit), to_i64(offset)], |r| {
+                    Ok((
+                        FaceId(r.get(0)?),
+                        PhotoId(r.get(1)?),
+                        bbox_from_row(r, 2)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                        r.get(8)?,
+                    ))
+                })
+                .map_err(db("read gallery"))?
+                .collect::<Result<_, _>>()
+                .map_err(db("read gallery row"))?;
+            let mut items = Vec::with_capacity(rows.len());
+            for (face_id, photo_id, bbox, quality, source, score) in rows {
+                items.push(GalleryItem {
+                    face_id,
+                    photo_id,
+                    bbox,
+                    quality: parse_quality(&quality)?,
+                    source: AssignmentSource::parse(&source)?.kind(),
+                    score: score.map(|s| s as f32),
+                });
+            }
+            Ok(GalleryPage { items, total })
+        })
+    }
+
+    fn decide(&self, face: FaceId, decision: UserDecision) -> Result<(), StoreError> {
+        self.write(|tx| user_decide(tx, face, decision))
+    }
+
+    fn undo(&self, n: usize) -> Result<Vec<FaceId>, StoreError> {
+        self.write(|tx| {
+            type Row = (
+                i64,
+                i64,
+                Option<String>,
+                Option<i64>,
+                Option<f64>,
+                Option<i64>,
+            );
+            let rows: Vec<Row> = tx
+                .prepare(q::USER_HISTORY_LATEST)
+                .map_err(db("read undo stack"))?
+                .query_map([to_i64(n)], |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                })
+                .map_err(db("read undo stack"))?
+                .collect::<Result<_, _>>()
+                .map_err(db("read undo row"))?;
+            let mut reverted = Vec::with_capacity(rows.len());
+            for (id, face, old_source, old_person, old_score, old_skipped_at) in rows {
+                match old_source {
+                    None => {
+                        tx.execute(q::ASSIGNMENT_DELETE, [face])
+                            .map_err(db("undo first decision"))?;
+                    }
+                    Some(source) => {
+                        tx.execute(
+                            q::ASSIGNMENT_USER_UPSERT,
+                            params![
+                                face,
+                                old_person,
+                                old_score,
+                                AssignmentSource::parse(&source)?.as_str(),
+                                now(),
+                                old_skipped_at
+                            ],
+                        )
+                        .map_err(db("restore assignment"))?;
+                    }
+                }
+                tx.execute(q::USER_HISTORY_MARK_UNDONE, [id])
+                    .map_err(db("mark undone"))?;
+                reverted.push(FaceId(face));
+            }
+            Ok(reverted)
+        })
+    }
+
+    fn undo_depth(&self) -> Result<usize, StoreError> {
+        self.read(|conn| count(conn, q::USER_HISTORY_DEPTH, []))
+    }
+
+    fn labeled_scores(&self) -> Result<LabeledScores, StoreError> {
+        self.read(|conn| {
+            let mut stmt = conn
+                .prepare(q::LABELED_SCORES)
+                .map_err(db("read labeled scores"))?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)? as f32))
+                })
+                .map_err(db("read labeled scores"))?;
+            let mut labels = LabeledScores::default();
+            for row in rows {
+                let (source, score) = row.map_err(db("read labeled score"))?;
+                match AssignmentSource::parse(&source)? {
+                    AssignmentSource::Manual => labels.positives.push(score),
+                    _ => labels.negatives.push(score),
+                }
+            }
+            Ok(labels)
+        })
+    }
+
+    fn thresholds(&self) -> Result<Option<MatchPolicy>, StoreError> {
+        self.read(|conn| {
+            conn.query_row(q::META_GET, [q::THRESHOLDS_KEY], |r| r.get::<_, String>(0))
+                .optional()
+                .map_err(db("read thresholds"))?
+                .map(|text| parse_thresholds(&text))
+                .transpose()
+        })
+    }
+
+    fn set_thresholds(&self, policy: &MatchPolicy) -> Result<(), StoreError> {
+        let text = format!("{},{},{}", policy.t_high, policy.t_low, policy.margin);
+        self.write(|tx| {
+            tx.execute(q::META_SET, [q::THRESHOLDS_KEY, text.as_str()])
+                .map_err(db("set thresholds"))?;
+            Ok(())
+        })
+    }
+
+    fn clear_thresholds(&self) -> Result<(), StoreError> {
+        self.write(|tx| {
+            tx.execute(q::META_DELETE, [q::THRESHOLDS_KEY])
+                .map_err(db("clear thresholds"))?;
+            Ok(())
+        })
+    }
+}
+
+impl EnrollmentStore for SqliteStore {
+    fn find_person_for_folder(
+        &self,
+        folder_ref: &str,
+        name: &str,
+    ) -> Result<Option<PersonId>, StoreError> {
+        self.write(|tx| {
+            let by_ref: Option<i64> = tx
+                .query_row(q::PERSON_BY_REF, [folder_ref], |r| r.get(0))
+                .optional()
+                .map_err(db("find person by folder id"))?;
+            if let Some(id) = by_ref {
+                return Ok(Some(PersonId(id)));
+            }
+            let wanted = name.to_lowercase();
+            let legacy: Vec<(i64, String)> = tx
+                .prepare(q::PEOPLE_WITHOUT_REF)
+                .map_err(db("list people without folder id"))?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(db("list people without folder id"))?
+                .collect::<Result<_, _>>()
+                .map_err(db("read people"))?;
+            let Some((id, _)) = legacy.into_iter().find(|(_, n)| n.to_lowercase() == wanted) else {
+                return Ok(None);
+            };
+            tx.execute(q::PERSON_SET_REF, params![id, folder_ref])
+                .map_err(db("adopt person"))?;
+            Ok(Some(PersonId(id)))
+        })
+    }
+
+    fn add_person_with_ref(
+        &self,
+        name: &str,
+        group: Option<&str>,
+        folder_ref: &str,
+    ) -> Result<PersonId, StoreError> {
+        self.write(|tx| {
+            tx.execute(q::PERSON_INSERT_WITH_REF, params![name, group, folder_ref])
+                .map_err(db("add person"))?;
+            Ok(PersonId(tx.last_insert_rowid()))
+        })
+    }
+
+    fn has_enrollment_sample(
+        &self,
+        person: PersonId,
+        key: &ContentKey,
+    ) -> Result<bool, StoreError> {
+        self.read(|conn| {
+            Ok(conn
+                .query_row(
+                    q::SAMPLE_KEY_EXISTS,
+                    params![person.0, key.as_bytes().as_slice()],
+                    |r| r.get::<_, i64>(0),
+                )
+                .optional()
+                .map_err(db("look up sample"))?
+                .is_some())
+        })
+    }
+
+    fn add_keyed_enrollment_sample(
+        &self,
+        person: PersonId,
+        embedding: &Embedding,
+        source: &str,
+        key: &ContentKey,
+    ) -> Result<bool, StoreError> {
+        self.write(|tx| {
+            let model = active_model_of(tx)?.unwrap_or_default();
+            let added = tx
+                .execute(
+                    q::SAMPLE_INSERT_KEYED,
+                    params![
+                        person.0,
+                        source,
+                        f32s_to_blob(embedding.as_slice()),
+                        model,
+                        now(),
+                        key.as_bytes().as_slice()
+                    ],
+                )
+                .map_err(db("add enrollment sample"))?;
+            Ok(added > 0)
         })
     }
 }

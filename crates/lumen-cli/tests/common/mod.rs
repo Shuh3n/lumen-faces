@@ -29,7 +29,7 @@ impl Fixture {
     }
 }
 
-fn jpeg(index: u64) -> Vec<u8> {
+pub fn jpeg(index: u64) -> Vec<u8> {
     let mut rng = StdRng::seed_from_u64(index);
     let (w, h) = (64u32, 48u32);
     let rgb: Vec<u8> = (0..w * h * 3).map(|_| rng.random()).collect();

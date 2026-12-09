@@ -29,7 +29,8 @@ pub enum Command {
         /// Project folder.
         project: PathBuf,
     },
-    /// Enroll people from `<id>_<Name_Surname>/*.jpg` folders.
+    /// Enroll people from `<id>_<Name_Surname>/*.jpg` folders. Running it again
+    /// adds only new photos to the same people (matched by the folder id).
     Enroll(EnrollArgs),
     /// Detect and embed faces in every pending photo (resumable).
     Process(ProcessArgs),
@@ -131,10 +132,6 @@ pub struct EnrollArgs {
     pub project: PathBuf,
     /// Folder with one `<id>_<Name_Surname>` sub-folder per person.
     pub enrollment_dir: PathBuf,
-    /// Enroll people even if a person with the same name already exists
-    /// (creates a second person with that name).
-    #[arg(long)]
-    pub force: bool,
     #[command(flatten)]
     pub engine: EngineArgs,
 }
