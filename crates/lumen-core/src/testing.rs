@@ -402,7 +402,10 @@ pub struct FakeEngine {
     delay: Duration,
     fail_on: HashSet<Vec<u8>>,
     device_lost_on: HashSet<Vec<u8>>,
+    device_lost_once: HashSet<Vec<u8>>,
     faces_for: HashMap<Vec<u8>, Vec<AnalyzedFace>>,
+    recoverable: bool,
+    recoveries: usize,
 }
 
 impl FakeEngine {
@@ -429,6 +432,23 @@ impl FakeEngine {
         self
     }
 
+    /// Fails with `DeviceLost` the first time the image named `name` is seen.
+    pub fn device_lost_once_on(mut self, name: &str) -> Self {
+        self.device_lost_once.insert(name.as_bytes().to_vec());
+        self
+    }
+
+    /// Makes `recover` succeed (it fails by default).
+    pub fn recoverable(mut self) -> Self {
+        self.recoverable = true;
+        self
+    }
+
+    /// How many times `recover` was called.
+    pub fn recoveries(&self) -> usize {
+        self.recoveries
+    }
+
     /// Returns exactly `faces` for the image named `name`.
     pub fn with_faces(mut self, name: &str, faces: Vec<AnalyzedFace>) -> Self {
         self.faces_for.insert(name.as_bytes().to_vec(), faces);
@@ -450,7 +470,7 @@ impl FaceEngine for FakeEngine {
         if !self.delay.is_zero() {
             thread::sleep(self.delay);
         }
-        if self.device_lost_on.contains(&image.rgb) {
+        if self.device_lost_on.contains(&image.rgb) || self.device_lost_once.remove(&image.rgb) {
             return Err(EngineError::DeviceLost("scripted".into()));
         }
         if self.fail_on.contains(&image.rgb) {
@@ -467,6 +487,15 @@ impl FaceEngine for FakeEngine {
 
     fn model_id(&self) -> &str {
         "fake-model-v1"
+    }
+
+    fn recover(&mut self, reason: &str) -> Result<(), EngineError> {
+        self.recoveries += 1;
+        if self.recoverable {
+            Ok(())
+        } else {
+            Err(EngineError::Other(format!("cannot recover from: {reason}")))
+        }
     }
 }
 

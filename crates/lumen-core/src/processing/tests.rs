@@ -128,6 +128,84 @@ fn engine_failure_counts_as_an_attempt() {
     assert!(sink.any(|e| matches!(e, ProgressEvent::PhotoFailed { .. })));
 }
 
+fn run_with(store: &FakeStore, engine: &mut FakeEngine, sink: &RecordingSink) {
+    Runner::run(
+        store,
+        &FakeDecoder::new(),
+        engine,
+        sink,
+        &RunControl::new(),
+        &cfg(),
+    )
+    .expect("run");
+}
+
+#[test]
+fn device_lost_once_is_recovered_and_the_photo_still_completes() {
+    let store = FakeStore::new();
+    let ids = store.add_photos(3);
+    let sink = RecordingSink::new();
+    let mut engine = FakeEngine::new()
+        .device_lost_once_on("p001.jpg")
+        .recoverable();
+    run_with(&store, &mut engine, &sink);
+    let p = store.photo(ids[1]);
+    assert_eq!((p.status, p.attempts), (PhotoStatus::Done, 0));
+    assert_eq!(store.counts().expect("counts").done, 3);
+    assert_eq!(engine.recoveries(), 1);
+    assert!(sink.any(|e| matches!(e, ProgressEvent::EngineFallback { .. })));
+    assert!(!sink.any(|e| matches!(e, ProgressEvent::PhotoFailed { .. })));
+}
+
+#[test]
+fn failed_recovery_fails_the_photo_as_an_attempt() {
+    let store = FakeStore::new();
+    let ids = store.add_photos(2);
+    let sink = RecordingSink::new();
+    // Not recoverable: `recover` returns an error.
+    let mut engine = FakeEngine::new().device_lost_once_on("p000.jpg");
+    run_with(&store, &mut engine, &sink);
+    let p = store.photo(ids[0]);
+    assert_eq!((p.status, p.attempts), (PhotoStatus::Pending, 1));
+    assert_eq!(store.photo(ids[1]).status, PhotoStatus::Done);
+    assert!(sink.any(|e| matches!(e, ProgressEvent::EngineFallback { .. })));
+    assert!(sink.any(|e| matches!(e, ProgressEvent::PhotoFailed { .. })));
+}
+
+#[test]
+fn a_photo_is_retried_only_once_after_recovery() {
+    let store = FakeStore::new();
+    let ids = store.add_photos(1);
+    let sink = RecordingSink::new();
+    // Recovery succeeds but the device keeps getting lost for this photo.
+    let mut engine = FakeEngine::new().device_lost_on("p000.jpg").recoverable();
+    run_with(&store, &mut engine, &sink);
+    let p = store.photo(ids[0]);
+    assert_eq!((p.status, p.attempts), (PhotoStatus::Pending, 1));
+    assert_eq!(engine.recoveries(), 1, "one recovery, one retry, then fail");
+    assert!(sink.any(|e| matches!(e, ProgressEvent::PhotoFailed { .. })));
+}
+
+#[test]
+fn engines_cannot_recover_by_default() {
+    struct Bare;
+    impl FaceEngine for Bare {
+        fn analyze(
+            &mut self,
+            _image: &DecodedImage,
+        ) -> Result<Vec<crate::face::AnalyzedFace>, EngineError> {
+            Ok(Vec::new())
+        }
+        fn model_id(&self) -> &str {
+            "bare"
+        }
+    }
+    assert!(matches!(
+        Bare.recover("device removed"),
+        Err(EngineError::Other(_))
+    ));
+}
+
 #[test]
 fn in_flight_photos_are_recovered_on_start_and_processed() {
     let store = FakeStore::new();

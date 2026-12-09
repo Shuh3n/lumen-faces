@@ -242,6 +242,32 @@ fn decode_worker<D: PhotoDecoder + ?Sized>(decoder: &D, rx: Receiver<Photo>, tx:
     }
 }
 
+/// Analyzes `image`. On `DeviceLost` it announces the fallback, asks the
+/// engine to recover and retries the same image once; a failed recovery or a
+/// second failure fails the photo.
+fn analyze_with_recovery<E, K>(
+    engine: &mut E,
+    sink: &K,
+    image: &DecodedImage,
+) -> Result<Vec<AnalyzedFace>, EngineError>
+where
+    E: FaceEngine + ?Sized,
+    K: ProgressSink + ?Sized,
+{
+    match engine.analyze(image) {
+        Err(EngineError::DeviceLost(reason)) => {
+            sink.emit(ProgressEvent::EngineFallback {
+                reason: reason.clone(),
+            });
+            match engine.recover(&reason) {
+                Ok(()) => engine.analyze(image),
+                Err(_) => Err(EngineError::DeviceLost(reason)),
+            }
+        }
+        other => other,
+    }
+}
+
 fn infer<E, K>(engine: &mut E, sink: &K, rx: Receiver<Decoded>, tx: Sender<WriteJob>)
 where
     E: FaceEngine + ?Sized,
@@ -249,23 +275,16 @@ where
 {
     for item in rx {
         let job = match item {
-            Decoded::Image { photo, image } => match engine.analyze(&image) {
+            Decoded::Image { photo, image } => match analyze_with_recovery(engine, sink, &image) {
                 Ok(faces) => WriteJob::Complete {
                     id: photo.id,
                     faces,
                     model_id: engine.model_id().to_owned(),
                 },
-                Err(err) => {
-                    if let EngineError::DeviceLost(reason) = &err {
-                        sink.emit(ProgressEvent::EngineFallback {
-                            reason: reason.clone(),
-                        });
-                    }
-                    WriteJob::Fail {
-                        id: photo.id,
-                        reason: err.to_string(),
-                    }
-                }
+                Err(err) => WriteJob::Fail {
+                    id: photo.id,
+                    reason: err.to_string(),
+                },
             },
             Decoded::Failed { photo, error } => match error {
                 DecodeError::NotFound => WriteJob::Missing { id: photo.id },

@@ -65,6 +65,15 @@ pub trait FaceEngine: Send {
     fn analyze(&mut self, image: &DecodedImage) -> Result<Vec<AnalyzedFace>, EngineError>;
     /// Identifier of the model; stored per face to detect model changes.
     fn model_id(&self) -> &str;
+
+    /// Tries to get the engine working again after [`EngineError::DeviceLost`]
+    /// (rebuild sessions, fall back to CPU). The runner retries the failing
+    /// image once when this returns `Ok`. By default an engine cannot recover.
+    fn recover(&mut self, reason: &str) -> Result<(), EngineError> {
+        Err(EngineError::Other(format!(
+            "engine cannot recover from: {reason}"
+        )))
+    }
 }
 
 /// Persistence failure.
@@ -194,7 +203,7 @@ pub enum ProgressEvent {
         /// Counts at the end.
         counts: StatusCounts,
     },
-    /// The engine lost its device (placeholder for the fallback slice).
+    /// The engine lost its device; the runner is trying to recover it.
     EngineFallback {
         /// Why.
         reason: String,
