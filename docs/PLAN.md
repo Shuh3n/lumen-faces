@@ -8,7 +8,7 @@ Lumen Faces is an offline Windows desktop app that sorts event photos by person.
 
 ## Quick path
 
-1. **M0 spike:** prove ONNX Runtime + DirectML runs SCRFD + ArcFace on the RX 6500 XT. Go/no-go for the stack.
+1. **M0 spike:** prove ONNX Runtime + DirectML runs the open-licensed face models (YuNet + AuraFace / SFace) on the RX 6500 XT, and pick the recognizer by measured accuracy. Go/no-go for the stack.
 2. **M1 core CLI:** enrollment, scan, resumable processing queue, matching, SQLite. No UI yet. Chaos test passing.
 3. **M2–M4 app:** Tauri shell, then review, then export.
 4. **M5–M6:** hardening and a one-click `LumenFaces-setup.exe`, tested on 2–3 other PCs.
@@ -40,8 +40,8 @@ Lumen Faces is an offline Windows desktop app that sorts event photos by person.
 | Desktop shell | **Tauri 2** | Small installer, native WebView2, Rust backend |
 | Core | **Rust (stable)** | Single binary, fast, no Python runtime, no antivirus false positives |
 | Inference | **`ort` 2.x** (ONNX Runtime) + **DirectML** EP | Works on any DX12 GPU (AMD, Intel, NVIDIA); CPU fallback |
-| Face detection | **SCRFD 10G** (`det_10g.onnx`) | Accurate, handles small faces in group shots |
-| Face embedding | **ArcFace R50** (`w600k_r50.onnx`) | Industry-standard 512-d embeddings |
+| Face detection | **YuNet** (OpenCV Zoo, MIT) | Tiny (<1 MB), fast, gives the 5 landmarks needed for alignment |
+| Face embedding | **AuraFace-v1** (fal, Apache-2.0, ResNet100, 512-d) · fallback **SFace** (OpenCV Zoo, Apache-2.0, ~37 MB) | Open licenses allow public redistribution; final pick measured in M0 |
 | Storage | **SQLite** via `rusqlite` (bundled), WAL mode | Crash-safe, single file, portable |
 | Parallelism | `rayon` + bounded `crossbeam` channels | CPU decode pool with backpressure |
 | Image decode | `turbojpeg` (DCT downscaling) + `image` | Decode large JPEGs at reduced size: the real bottleneck |
@@ -60,7 +60,11 @@ Lumen Faces is an offline Windows desktop app that sorts event photos by person.
 >
 > **DirectML status:** Microsoft keeps DirectML in sustained engineering; new work goes to Windows ML. The `FaceEngine` port (below) isolates this, so swapping to a Windows ML EP later is an adapter change, not a rewrite.
 >
-> **Model license:** InsightFace pretrained models are licensed for non-commercial use. That is fine for a camp. Re-check before any commercial use.
+> **Model licenses (hard rule):** the project is public, open source, and signed through a free OSS program that forbids non-open-source components. Every bundled model must therefore carry a permissive license (MIT / Apache-2.0 / BSD).
+>
+> - **InsightFace models (`buffalo_l`, SCRFD, ArcFace R50) are excluded:** their weights are non-commercial research only, and that also covers the SCRFD detector some AuraFace packs bundle.
+> - InsightFace may be used **locally in M0 as an accuracy reference only**: never committed, never shipped.
+> - `THIRD_PARTY_NOTICES.md` lists every model and library with its license.
 
 ---
 
@@ -84,8 +88,8 @@ Hexagonal architecture, screaming structure: modules are named after what the ap
           ┌────────────▼───┐   ┌──────────▼───────┐   ┌──────▼──────────┐
           │ lumen-engine   │   │ lumen-store      │   │ lumen-export    │
           │ ort, EP select,│   │ SQLite, schema   │   │ folders, collage│
-          │ SCRFD, align,  │   │ migrations,      │   │ zip, atomic     │
-          │ ArcFace        │   │ backups          │   │ writes          │
+          │ detect, align, │   │ migrations,      │   │ zip, atomic     │
+          │ embed          │   │ backups          │   │ writes          │
           └────────────────┘   └──────────────────┘   └─────────────────┘
 ```
 
@@ -158,7 +162,7 @@ unsupported                  (HEIC, RAW, …)
 
 ```
  scan ─► [decode pool: rayon, N threads] ─► bounded ch ─► [inference worker] ─► bounded ch ─► [DB writer]
-          EXIF orientation fix               (backpressure)   SCRFD → align → ArcFace          batched commits
+          EXIF orientation fix               (backpressure)   detect → align → embed           batched commits
           DCT downscale to ~1600 px                           (single session)                 (every 25 photos / 500 ms)
 ```
 
@@ -166,8 +170,8 @@ unsupported                  (HEIC, RAW, …)
 |---|---|
 | Scan | Walk folders, compute `content_key`, `INSERT OR IGNORE` into `photos` as `pending`. Re-running a scan is a no-op for known photos. |
 | Decode | Apply **EXIF orientation** (phone photos are often rotated). Downscale during JPEG decode. |
-| Detect | SCRFD at 640×640 letterbox. Faces below ~40 px are flagged `low_quality` and always go to review. |
-| Align | 5-point similarity transform to the 112×112 ArcFace template. |
+| Detect | YuNet on the image resized to ~640 px long side (a second pass at higher resolution is post-v1). Faces below ~40 px are flagged `low_quality` and always go to review. |
+| Align | 5-point similarity transform to the standard 112×112 ArcFace-style template (used by both AuraFace and SFace). |
 | Embed | Batch faces (batch size tuned per device), then L2-normalize. |
 | Write | One writer thread; each photo's faces and status change are committed in the same transaction. |
 
@@ -216,7 +220,7 @@ Golden rule: **the database is the source of truth, never memory.** The UI is a 
 |---|---|
 | Probe | On first launch, list available EPs: DirectML (any DX12 GPU) and CPU. |
 | Benchmark | Run ~5 warm inferences per EP, pick the fastest, and cache the result keyed by GPU name + driver version. |
-| Tune | Decode threads = cores − 1 (min 1). ArcFace batch size from VRAM (4 GB → 16). CPU EP intra-op threads = physical cores. |
+| Tune | Decode threads = cores − 1 (min 1). Recognizer batch size from VRAM (4 GB → 16). CPU EP intra-op threads = physical cores. |
 | Override | Settings: Engine = Auto / GPU / CPU. **Low-power mode** halves the threads so the laptop stays usable. |
 | CUDA | **Not bundled.** CUDA DLLs add over 1 GB, and DirectML already covers NVIDIA cards. Revisit only if benchmarks justify it. |
 
@@ -294,7 +298,7 @@ enrollment/
 | Level | What | Tool |
 |---|---|---|
 | Unit | Matching rules, status state machine, recovery, content key, tuning | `cargo test` in `lumen-core` (pure, no I/O) |
-| Adapter | SCRFD decode + NMS on recorded model outputs; alignment math; SQLite migrations | `cargo test` per crate |
+| Adapter | Detector decode + NMS on recorded model outputs; alignment math; SQLite migrations | `cargo test` per crate |
 | Golden | Fixture images of consenting team members → same person ≥ T, different < T | `cargo test --features golden` |
 | **Chaos** | A script kills the CLI at random points N times during a run, then asserts the final DB equals an uninterrupted run | `lumen-cli` + test harness |
 | UI | Components with mocked Tauri commands | Vitest + Testing Library |
@@ -306,15 +310,15 @@ enrollment/
 
 | Milestone | Deliverable | Done when |
 |---|---|---|
-| **M0 Spike** | CLI loads both models via `ort` + DirectML on the RX 6500 XT and embeds faces from one photo. Also convert ArcFace to FP16 and compare | Speed measured; GPU vs CPU compared; FP16 vs FP32 embeddings cos-sim ≥ 0.99 (else keep FP32); go/no-go recorded |
+| **M0 Spike** | CLI loads YuNet + AuraFace and YuNet + SFace via `ort` + DirectML on the RX 6500 XT. Accuracy measured on a consented test set of team members (InsightFace as a local-only reference). AuraFace converted to FP16 and compared | Speed GPU vs CPU measured; recognizer chosen by accuracy vs installer size; FP16 vs FP32 cos-sim ≥ 0.99 (else FP32); go/no-go recorded |
 | **M1 Core CLI** | `lumen-core`, `lumen-engine`, `lumen-store`, `lumen-cli`: enroll, scan, process, match | Chaos test green; resume works after kill -9 |
 | **M2 App shell** | Tauri + React: Projects, People, Library with live progress and pause/resume | Process a folder from the UI end-to-end |
 | **M3 Review** | Review queue, calibration, gallery, undo | Ambiguous faces resolvable by keyboard only |
 | **M4 Export** | Folders (hardlinks), collages, zips; resumable | Export survives a mid-run kill |
 | **M5 Hardening** | Device-lost recovery, single instance, backups, missing drives, purge, diagnostics | Every row of the robustness table has a test |
-| **M6 Packaging** | `LumenFaces-setup.exe` (per-user, no admin, ES/EN installer, desktop shortcut), WebView2 bootstrapper, models bundled; CI release on tag | Installs and runs on: Intel iGPU laptop, NVIDIA PC, CPU-only PC. A non-technical tester installs it unaided |
+| **M6 Packaging** | `LumenFaces-setup.exe` (per-user, no admin, ES/EN installer, desktop shortcut), WebView2 bootstrapper, models bundled; CI release on tag; SignPath application submitted | Installs and runs on: Intel iGPU laptop, NVIDIA PC, CPU-only PC. A non-technical tester installs it unaided |
 | **M7 Download site** | Astro one-pager in `site/` linking to the latest release; SmartScreen guide; checksum | A non-technical tester goes from the URL to the open app unaided |
-| **Post-v1** | Unknown-face clustering, HEIC, tiled detection for tiny faces, Windows ML EP, sidecar inference process, code signing | — |
+| **Post-v1** | Unknown-face clustering, HEIC, tiled detection for tiny faces, Windows ML EP, sidecar inference process | — |
 
 **Minimum for the camp:** M0–M4, run from a dev build on the organizer's PC. M5–M7 make it shareable with other people.
 
@@ -329,8 +333,11 @@ enrollment/
 | `ort` 2.x is still RC; API churn | Build breaks | Pin the exact version at M0; wrap behind `FaceEngine` |
 | DirectML quirks on a specific driver | Slow or crashing GPU path | Benchmark + automatic CPU fallback |
 | Small / blurred faces in group shots | Low recall | Review queue; tiled detection post-v1 |
-| Unsigned exe → browser + SmartScreen warnings | Non-technical users give up at the warning | Screenshot guide on the site now; free OSS signing before wide sharing (section 14) |
-| Installer too heavy | Slow downloads on mobile data | FP16 model (~halves size); measure a smaller model in M0 as a fallback |
+| Unsigned exe → browser + SmartScreen warnings | Non-technical users give up at the warning | Screenshot guide on the site now; SignPath free OSS signing (section 14) |
+| SignPath application rejected or slow | Stays unsigned | Guide on the site remains; re-apply after fixing whatever they flag |
+| Open-licensed models less accurate than InsightFace | More photos land in review | Measure in M0; the review queue absorbs the gap; gallery expansion improves recall |
+| Non-permissive dependency sneaks in | Breaks the OSS signing terms | `cargo deny` + license check fail CI |
+| Installer too heavy | Slow downloads on mobile data | AuraFace FP16 (~halves size), or SFace (~60 MB installer) if its accuracy holds |
 | Antivirus false positive on the installer | Download blocked | Standard NSIS (no custom packers), signing, submit false-positive reports to vendors if it happens |
 | Team is new to Rust | Slower M1 | Keep Rust in `lumen-core`/adapters, keep the UI in TS, keep the command surface small and typed |
 | Camp date before M4 | No app at the event | Not a blocker: capture enrollment with the protocol; process afterwards |
@@ -346,7 +353,7 @@ enrollment/
 | Format | NSIS setup `.exe`, per-user install (`installMode: currentUser`), so there is no admin prompt |
 | Installer language | Spanish + English, auto-selected from the Windows language |
 | WebView2 | Preinstalled on Windows 11 and on up-to-date Windows 10. Use `embedBootstrapper` (~2 MB) as a safety net; `offlineInstaller` (~130 MB extra) only if offline installs become a requirement |
-| Size target | **~100–120 MB.** Most of it is the ArcFace model: ship it as FP16 (~85 MB instead of ~170 MB) if the M0 golden tests show no accuracy loss. Fallback: a smaller mobile model, decided by measurement, not by guess |
+| Size target | **~150 MB** with AuraFace in FP16 (~130 MB instead of ~261 MB), or **~60 MB** with SFace. The choice is made in M0 by measured accuracy on real photos, not by guess |
 | Portable zip | Secondary option for USB sharing: `LumenFaces-portable.zip` (exe + DLLs + models). Not the default, because zips confuse non-technical users |
 | Why not a self-contained portable exe | ONNX Runtime, DirectML, and the models must exist as files. Embedding and self-extracting them adds complexity and triggers antivirus heuristics. The installer *is* the one file the user handles |
 | Uninstall | Standard Windows "Apps" uninstall. Projects and photos are never touched |
@@ -357,14 +364,34 @@ enrollment/
 
 An unsigned `.exe` downloaded from the web triggers the browser's "uncommon download" warning and then Windows SmartScreen ("Windows protected your PC"). For people who barely use a computer, that screen is where they give up.
 
-| Option | Cost | Notes |
-|---|---|---|
-| Free open-source signing program (e.g. SignPath Foundation) | Free | Repo must be open source and accepted into the program |
-| Cloud signing service (e.g. Azure Trusted Signing) | Monthly fee | Verify the current name and eligibility for your country/entity first |
-| Classic OV certificate | Yearly fee | Needs a hardware token / HSM; SmartScreen reputation still builds over time |
-| No signing | Free | The site must show a 2-screenshot guide: "More info" → "Run anyway" |
+**Decision: everything free. Apply to the SignPath Foundation free OSS code-signing program.** Until approval, ship unsigned with a 2-screenshot guide on the site ("More info" → "Run anyway").
 
-**Decision:** for the camp, ship unsigned with the guide. Pursue free OSS signing before sharing widely.
+What the program requires, and how this project meets it (verify against the current terms when applying):
+
+| Requirement | How we meet it |
+|---|---|
+| OSI-approved license, public repo | MIT license; public GitHub repo |
+| No proprietary / non-open-source components | Permissively licensed models only (section 2); OS system libraries are allowed |
+| Fully automated build from the repo source | GitHub Actions builds the installer; nothing is built by hand |
+| MFA for every team member (GitHub + SignPath) | Enforced in the GitHub organization settings |
+| Public code signing policy + attribution | `docs/CODE_SIGNING_POLICY.md` and the site footer: "Free code signing provided by SignPath.io, certificate by SignPath Foundation" |
+
+Notes:
+- The certificate is issued to **SignPath Foundation**, so Windows shows that name as the publisher, not "Lumen Faces".
+- Signing removes "Unknown publisher", but SmartScreen reputation can still take time to build. Keep the guide on the site until the warning stops appearing.
+- Approval is not guaranteed and takes time. Apply as soon as the repo has a working CI build (M6).
+
+### Licensing
+
+| Item | License |
+|---|---|
+| Lumen Faces source code | **MIT** (`LICENSE`) |
+| YuNet | MIT (OpenCV Zoo) |
+| AuraFace-v1 / SFace | Apache-2.0 |
+| ONNX Runtime | MIT |
+| All dependencies | Listed in `THIRD_PARTY_NOTICES.md`, generated in CI (`cargo about` / `license-checker`) |
+
+CI fails if a dependency with a non-permissive or unknown license enters the build (`cargo deny`).
 
 ### Download site (`site/`, Astro)
 
@@ -385,7 +412,7 @@ One page, in this order:
 
 ### Release pipeline (CI)
 
-Pushing a tag `vX.Y.Z` triggers GitHub Actions on `windows-latest`. It runs all tests, builds the installer with `tauri-action`, and attaches `LumenFaces-setup.exe` + checksum to a GitHub Release. The release event also rebuilds the site, so the version text stays in sync.
+Pushing a tag `vX.Y.Z` triggers GitHub Actions on `windows-latest`. It runs all tests, builds the installer with `tauri-action`, has SignPath sign it (once approved), and attaches `LumenFaces-setup.exe` + checksum to a GitHub Release. The release event also rebuilds the site, so the version text stays in sync.
 
 ---
 
@@ -395,8 +422,9 @@ Pushing a tag `vX.Y.Z` triggers GitHub Actions on `windows-latest`. It runs all 
 - [ ] Real volume: people and photos.
 - [ ] Who captures enrollment photos, and with which device.
 - [ ] Collage layout(s) wanted.
-- [ ] Code signing route (see section 14).
-- [ ] Public repo (enables free OSS signing) or private.
+- [x] Everything free: public repo, MIT license, SignPath free OSS signing (section 14).
+- [ ] Recognizer: AuraFace vs SFace (decided by M0 measurements).
+- [ ] GitHub organization/account that will own the public repo.
 - [ ] Domain for the download site, or the free `*.pages.dev` / `*.github.io` subdomain.
 
 ## Next step
