@@ -36,7 +36,8 @@ export function percentOf(done: number, total: number): number {
   return Math.min(100, Math.floor((done / total) * 100));
 }
 
-/** Photos per second with one decimal at most ("2.5"), in the active language. */
-export function formatRate(rate: number, language: string): string {
-  return new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(rate);
+/** The percent a screen reader hears: only every 10% (0, 10, ... 100), never every tick. */
+export function announcedPercent(percent: number | null): number | null {
+  if (percent === null) return null;
+  return Math.min(100, Math.floor(percent / 10) * 10);
 }

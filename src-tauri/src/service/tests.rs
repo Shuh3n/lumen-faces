@@ -678,6 +678,54 @@ fn a_second_job_is_refused_with_busy_while_one_runs() {
 }
 
 #[test]
+fn the_engine_in_use_can_be_asked_for_while_a_run_is_live_and_is_gone_after() {
+    let h = slow(10);
+    h.ready(150);
+    assert_eq!(h.service.engine_status(), None);
+    h.service.start_processing(None).expect("start");
+    wait_until("the engine to load", || h.service.engine_status().is_some());
+    assert_eq!(
+        h.service.engine_status(),
+        Some(EngineInfo {
+            target: "test".to_owned(),
+            fallback_reason: None,
+        })
+    );
+    h.service.stop_processing().expect("stop");
+    h.wait_process_finished();
+    h.wait_slot();
+    assert_eq!(h.service.engine_status(), None);
+}
+
+#[test]
+fn a_fallback_during_the_run_is_reflected_in_the_engine_status() {
+    let h = plain();
+    h.ready(1);
+    h.service.start_processing(None).expect("start");
+    h.wait_process_finished();
+    // Drive the tracker directly: the deterministic engine never falls back by itself.
+    let inner = Arc::clone(&h.service.inner);
+    inner.lock().job = Some(Job {
+        kind: JobKind::Process,
+        control: None,
+        engine_ready: true,
+        engine: Some(EngineInfo {
+            target: "dml".to_owned(),
+            fallback_reason: None,
+        }),
+    });
+    inner.mark_engine_fallback("device lost");
+    assert_eq!(
+        h.service.engine_status(),
+        Some(EngineInfo {
+            target: "cpu".to_owned(),
+            fallback_reason: Some("device lost".to_owned()),
+        })
+    );
+    inner.finish_job();
+}
+
+#[test]
 fn the_slot_is_free_the_moment_process_finished_is_seen() {
     let h = plain();
     h.ready(10);

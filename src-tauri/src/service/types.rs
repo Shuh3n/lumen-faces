@@ -145,6 +145,16 @@ pub struct EngineOptions {
     pub recognizer: Option<RecognizerChoice>,
 }
 
+/// The engine a processing run is using, so a reloaded window can show it again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineInfo {
+    /// `dml`, `cpu` (or `test`).
+    pub target: String,
+    /// Why the graphics card is not in use, when it was expected.
+    pub fallback_reason: Option<String>,
+}
+
 /// State of the processing run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]

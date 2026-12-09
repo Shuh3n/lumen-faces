@@ -46,7 +46,7 @@ export function ProblemPhotos({ counts, onRescan, disabled }: ProblemPhotosProps
               <p className="font-semibold">{t("photos.problems.missing", { count: counts.missing })}</p>
               <p>{t("photos.problems.missingWhy")}</p>
               <Button variant="secondary" onClick={onRescan} disabled={disabled}>
-                {t("common.retry")}
+                {t("photos.problems.lookAgain")}
               </Button>
             </li>
           )}

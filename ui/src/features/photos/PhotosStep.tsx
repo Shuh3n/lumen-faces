@@ -9,7 +9,15 @@ import { refreshSummary } from "../../state/queries";
 import { engineOptionsFor, useSettingsStore } from "../../state/settings-store";
 import { PhotosStepView } from "./PhotosStepView";
 
-export function PhotosStep({ summary }: { summary: ProjectSummary }) {
+interface PhotosStepProps {
+  summary: ProjectSummary;
+  /** Opens step 1 (people). */
+  onGoToPeople: () => void;
+  /** Opens step 3 (results). */
+  onNext: () => void;
+}
+
+export function PhotosStep({ summary, onGoToPeople, onNext }: PhotosStepProps) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const job = useJobStore();
@@ -67,6 +75,7 @@ export function PhotosStep({ summary }: { summary: ProjectSummary }) {
       counts={summary.counts}
       peopleCount={summary.peopleCount}
       busy={busyOther}
+      busyJob={job.activeJob}
       isScanning={scanning}
       scan={job.scan}
       scanResult={job.scanResult}
@@ -76,6 +85,8 @@ export function PhotosStep({ summary }: { summary: ProjectSummary }) {
       fellBack={job.fellBack}
       processResult={job.processResult}
       error={commandError ?? jobError}
+      onGoToPeople={onGoToPeople}
+      onNext={onNext}
       onAddFolder={() => void addFolder()}
       onRemapRoot={(id) => void remap(id)}
       onStart={start}

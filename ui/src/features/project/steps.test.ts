@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ProjectSummary } from "../../api";
-import { deriveSteps } from "./steps";
+import { deriveSteps, stepIsWorking } from "./steps";
 
 type Input = Pick<ProjectSummary, "peopleCount" | "counts" | "decisions">;
 
@@ -20,6 +20,7 @@ describe("deriveSteps", () => {
       photos: "todo",
       results: "todo",
       current: "people",
+      resultsToCheck: false,
     });
   });
 
@@ -65,7 +66,25 @@ describe("deriveSteps", () => {
     expect(steps.current).toBe("results");
   });
 
-  it("marks results done when matching produced decisions", () => {
+  it("marks results done only when matching decided faces and none are left to check", () => {
+    const steps = deriveSteps(
+      summary({
+        peopleCount: 3,
+        counts: { ...none, done: 10, total: 10 },
+        decisions: { ...noDecisions, auto: 20, review: 0, unknown: 4 },
+      }),
+      idle,
+    );
+    expect(steps).toMatchObject({
+      people: "done",
+      photos: "done",
+      results: "done",
+      current: "results",
+      resultsToCheck: false,
+    });
+  });
+
+  it("keeps results in progress, flagged to check, while faces still need a look", () => {
     const steps = deriveSteps(
       summary({
         peopleCount: 3,
@@ -74,7 +93,13 @@ describe("deriveSteps", () => {
       }),
       idle,
     );
-    expect(steps).toMatchObject({ people: "done", photos: "done", results: "done", current: "results" });
+    expect(steps).toMatchObject({ results: "inProgress", resultsToCheck: true, current: "results" });
+  });
+
+  it("does not call results done when nothing was decided, even with no faces to check", () => {
+    const steps = deriveSteps(summary({ peopleCount: 3, counts: { ...none, done: 10, total: 10 } }), idle);
+    expect(steps.results).toBe("todo");
+    expect(steps.resultsToCheck).toBe(false);
   });
 
   it("points at the step whose job is running, whatever else is missing", () => {
@@ -87,5 +112,20 @@ describe("deriveSteps", () => {
       current: "results",
     });
     expect(deriveSteps(summary(), { activeJob: "scan", runState: "idle" }).current).toBe("photos");
+  });
+});
+
+describe("stepIsWorking", () => {
+  it("is true only while the step's own job really runs", () => {
+    expect(stepIsWorking("people", { activeJob: "enroll", runState: "idle" })).toBe(true);
+    expect(stepIsWorking("photos", { activeJob: "scan", runState: "idle" })).toBe(true);
+    expect(stepIsWorking("photos", { activeJob: "process", runState: "running" })).toBe(true);
+    expect(stepIsWorking("results", { activeJob: "match", runState: "idle" })).toBe(true);
+  });
+
+  it("is false when idle or paused", () => {
+    expect(stepIsWorking("photos", { activeJob: null, runState: "idle" })).toBe(false);
+    expect(stepIsWorking("photos", { activeJob: "process", runState: "paused" })).toBe(false);
+    expect(stepIsWorking("people", { activeJob: "scan", runState: "idle" })).toBe(false);
   });
 });

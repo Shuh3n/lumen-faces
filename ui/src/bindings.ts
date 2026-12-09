@@ -22,6 +22,7 @@ export const commands = {
 	stopProcessing: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("stop_processing", undefined, options)),
 	runState: (options?: InvokeOptions) => typedError<RunStateDto, AppError>(__TAURI_INVOKE("run_state", undefined, options)),
 	currentJob: (options?: InvokeOptions) => typedError<JobKind | null, AppError>(__TAURI_INVOKE("current_job", undefined, options)),
+	engineStatus: (options?: InvokeOptions) => typedError<EngineInfo | null, AppError>(__TAURI_INVOKE("engine_status", undefined, options)),
 	runMatch: (options?: InvokeOptions) => typedError<MatchSummary, AppError>(__TAURI_INVOKE("run_match", undefined, options)),
 };
 
@@ -99,6 +100,14 @@ export type Decisions = {
  */
 export type EngineFallback = {
 	reason: string,
+};
+
+/**  The engine a processing run is using, so a reloaded window can show it again. */
+export type EngineInfo = {
+	/**  `dml`, `cpu` (or `test`). */
+	target: string,
+	/**  Why the graphics card is not in use, when it was expected. */
+	fallbackReason?: string | null,
 };
 
 /**  Options for starting a job that needs the face engine. */

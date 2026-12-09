@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import i18n from "../i18n";
-import { etaBucket, formatEta, percentOf } from "./format";
+import { announcedPercent, etaBucket, formatEta, percentOf } from "./format";
 
 describe("etaBucket", () => {
   it("has no estimate without data", () => {
@@ -65,5 +65,17 @@ describe("percentOf", () => {
     expect(percentOf(2999, 3000)).toBe(99);
     expect(percentOf(3000, 3000)).toBe(100);
     expect(percentOf(5, 3)).toBe(100);
+  });
+});
+
+describe("announcedPercent", () => {
+  it("rounds down to a multiple of 10 so screen readers hear 11 updates, not 100", () => {
+    expect(announcedPercent(null)).toBeNull();
+    expect(announcedPercent(0)).toBe(0);
+    expect(announcedPercent(9)).toBe(0);
+    expect(announcedPercent(10)).toBe(10);
+    expect(announcedPercent(41)).toBe(40);
+    expect(announcedPercent(99)).toBe(90);
+    expect(announcedPercent(100)).toBe(100);
   });
 });

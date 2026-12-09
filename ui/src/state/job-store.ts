@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import type {
   EngineFallback,
+  EngineInfo,
   EngineReady,
   EnrolledPerson,
   EnrollFinished,
@@ -63,7 +64,7 @@ export type JobEvent =
   /** The job finished without an event of its own (matching returns directly). */
   | { type: "job-ended"; job: JobKind }
   /** State read back from the backend after a WebView reload. */
-  | { type: "hydrate"; runState: RunStateDto; job: JobKind | null }
+  | { type: "hydrate"; runState: RunStateDto; job: JobKind | null; engine?: EngineInfo | null }
   | { type: "dismiss-error" }
   | { type: "reset" };
 
@@ -159,6 +160,9 @@ export function reduceJob(state: JobState, event: JobEvent): JobState {
         ...initialJobState,
         runState: event.runState,
         activeJob: processing ? "process" : event.job,
+        // The engine event fired before the reload; ask again so the panel can still name it.
+        engine: processing && event.engine ? (event.engine.target === "dml" ? "gpu" : "cpu") : null,
+        fellBack: processing && Boolean(event.engine?.fallbackReason),
       };
     }
     case "dismiss-error":

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/ui/button";
@@ -15,46 +15,68 @@ interface ConsentDialogProps {
 export function ConsentDialog({ open, onConfirm, onCancel }: ConsentDialogProps) {
   const { t } = useTranslation();
   const [agreed, setAgreed] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const checkbox = useRef<HTMLButtonElement>(null);
+
+  function reset() {
+    setAgreed(false);
+    setMissing(false);
+  }
+
+  function cancel() {
+    reset();
+    onCancel();
+  }
+
+  function submit() {
+    // Continue stays pressable: a greyed-out button explains nothing. Say what is missing instead.
+    if (!agreed) {
+      setMissing(true);
+      checkbox.current?.focus();
+      return;
+    }
+    reset();
+    onConfirm();
+  }
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) {
-          setAgreed(false);
-          onCancel();
-        }
+        if (!next) cancel();
       }}
     >
-      <DialogContent closeLabel={t("common.close")}>
+      {/* No corner X: "Cancel" is the one way out (Escape works too). */}
+      <DialogContent>
         <DialogTitle>{t("projects.consent.title")}</DialogTitle>
         <DialogDescription>{t("projects.consent.intro")}</DialogDescription>
 
         <label htmlFor="consent" className="mt-5 flex min-h-11 items-start gap-3 rounded-md bg-sunken p-4">
-          <Checkbox id="consent" checked={agreed} onCheckedChange={(value) => setAgreed(value === true)} />
+          <Checkbox
+            ref={checkbox}
+            id="consent"
+            checked={agreed}
+            aria-describedby={missing ? "consent-error" : undefined}
+            aria-invalid={missing && !agreed ? true : undefined}
+            onCheckedChange={(value) => {
+              setAgreed(value === true);
+              if (value === true) setMissing(false);
+            }}
+          />
           <span>{t("projects.consent.checkbox")}</span>
         </label>
+        {missing && !agreed && (
+          <p id="consent-error" role="alert" className="mt-2 font-semibold text-danger-ink">
+            {t("projects.consent.mustTick")}
+          </p>
+        )}
         <p className="mt-3 text-muted">{t("projects.consent.note")}</p>
 
         <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setAgreed(false);
-              onCancel();
-            }}
-          >
+          <Button variant="ghost" onClick={cancel}>
             {t("projects.consent.cancel")}
           </Button>
-          <Button
-            variant="primary"
-            size="lg"
-            disabled={!agreed}
-            onClick={() => {
-              setAgreed(false);
-              onConfirm();
-            }}
-          >
+          <Button variant="primary" size="lg" onClick={submit}>
             {t("projects.consent.continue")}
           </Button>
         </div>

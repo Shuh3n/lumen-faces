@@ -1,42 +1,62 @@
 import type { TFunction } from "i18next";
-import { AlertTriangle, Check, FolderOpen, UserCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, FolderOpen, UserCheck } from "lucide-react";
+import { type Ref, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { EnrolledPerson, EnrollProgress, PhotoResult } from "../../api";
+import type { EnrolledPerson, EnrollProgress, JobKind, PhotoResult } from "../../api";
+import { BusyNote } from "../../components/busy-note";
 import { ErrorBanner } from "../../components/error-banner";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../components/ui/collapsible";
 import { Progress } from "../../components/ui/progress";
 import type { UserError } from "../../lib/errors";
 import { percentOf } from "../../lib/format";
+import { useFocusOnMount } from "../../lib/use-focus";
 import { cn } from "../../lib/utils";
-import { displayName, hintKey, isProblem } from "./feedback";
+import { displayName, hintKey, isProblem, summarizeEnrollment } from "./feedback";
 import { FolderExample } from "./FolderExample";
 
 export interface PeopleStepViewProps {
   peopleCount: number;
   /** Another job holds the single job slot. */
   busy: boolean;
+  /** Which job it is, so the note can name it. */
+  busyJob?: JobKind | null;
   enrolling: boolean;
   progress: EnrollProgress | null;
   results: EnrolledPerson[] | null;
   error: UserError | null;
   onChoose: () => void;
+  /** Opens the next step (photos). Offered once someone has been added. */
+  onNext?: () => void;
   onDismissError: () => void;
 }
 
 export function PeopleStepView({
   peopleCount,
   busy,
+  busyJob,
   enrolling,
   progress,
   results,
   error,
   onChoose,
+  onNext,
   onDismissError,
 }: PeopleStepViewProps) {
   const { t } = useTranslation();
   const first = peopleCount === 0;
+
+  // The button that was pressed is replaced by the progress block, and later by the results (or an
+  // error): put focus where the new content is, so the person never ends up on nothing.
+  const summaryRef = useRef<HTMLHeadingElement>(null);
+  const chooseRef = useRef<HTMLButtonElement>(null);
+  const wasEnrolling = useRef(enrolling);
+  useEffect(() => {
+    if (wasEnrolling.current && !enrolling) (results ? summaryRef : chooseRef).current?.focus();
+    wasEnrolling.current = enrolling;
+  }, [enrolling, results]);
 
   return (
     <div className="space-y-6">
@@ -57,63 +77,102 @@ export function PeopleStepView({
       )}
 
       {enrolling ? (
-        <div className="space-y-2" aria-live="polite">
-          <Progress
-            label={t("people.progress", { done: progress?.done ?? 0, total: progress?.total ?? 0 })}
-            value={progress ? percentOf(progress.done, progress.total) : null}
-          />
-          <p className="font-semibold">
-            {progress ? t("people.working", { person: displayName(progress.person) }) : t("people.starting")}
-          </p>
-          {progress && <p className="text-muted">{t("people.progress", { done: progress.done, total: progress.total })}</p>}
-        </div>
+        <EnrollingBlock progress={progress} />
       ) : (
         <div className="space-y-3">
           <Button
-            size="lg"
+            ref={chooseRef}
+            size={first ? "lg" : "default"}
             variant={first ? "primary" : "secondary"}
             onClick={onChoose}
             disabled={busy}
-            className="w-full sm:w-auto"
+            className={first ? "w-full sm:w-auto" : undefined}
           >
             <FolderOpen aria-hidden />
             {first ? t("people.choose") : t("people.chooseAgain")}
           </Button>
-          {busy && <p className="text-muted">{t("errors.busy")}</p>}
+          {busy && <BusyNote job={busyJob} />}
         </div>
       )}
 
-      {peopleCount > 0 && !enrolling && (
+      {peopleCount > 0 && !enrolling && !results && (
         <p className="flex items-center gap-2 font-semibold text-success-ink">
           <UserCheck className="size-6" aria-hidden />
           {t("people.countReady", { count: peopleCount })}
         </p>
       )}
 
-      {results && !enrolling && <EnrollResults people={results} />}
+      {results && !enrolling && <EnrollResults people={results} headingRef={summaryRef} />}
+
+      {peopleCount > 0 && !enrolling && onNext && (
+        <Button size="lg" variant="primary" onClick={onNext} className="w-full sm:w-auto">
+          {t("steps.next.photos")}
+          <ArrowRight aria-hidden />
+        </Button>
+      )}
     </div>
   );
 }
 
-function EnrollResults({ people }: { people: EnrolledPerson[] }) {
+function EnrollingBlock({ progress }: { progress: EnrollProgress | null }) {
+  const { t } = useTranslation();
+  const heading = useFocusOnMount<HTMLHeadingElement>();
+  return (
+    <div className="space-y-3" aria-live="polite">
+      <h3 ref={heading} tabIndex={-1} className="text-lg font-bold">
+        {t("people.enrollingTitle")}
+      </h3>
+      <Progress
+        label={t("people.enrollingTitle")}
+        valueText={t("people.progress", { done: progress?.done ?? 0, total: progress?.total ?? 0 })}
+        value={progress ? percentOf(progress.done, progress.total) : null}
+      />
+      <p className="font-semibold">
+        {progress ? t("people.working", { person: displayName(progress.person) }) : t("people.starting")}
+      </p>
+      {progress && <p className="text-muted">{t("people.progress", { done: progress.done, total: progress.total })}</p>}
+    </div>
+  );
+}
+
+function EnrollResults({ people, headingRef }: { people: EnrolledPerson[]; headingRef: Ref<HTMLHeadingElement> }) {
   const { t } = useTranslation();
   if (people.length === 0) return <Callout tone="warn">{t("people.emptyResult")}</Callout>;
-  const withProblems = people.some((p) => p.feedback.some(isProblem));
+
+  const { ok, bad } = summarizeEnrollment(people);
+  const problems = people.filter((p) => p.outcome === "noUsablePhoto");
+  const ready = people.filter((p) => p.outcome !== "noUsablePhoto");
 
   return (
-    <div className="space-y-3">
-      <h3 className="text-lg font-bold">{t("people.resultsTitle")}</h3>
-      <ul
-        className="max-h-[28rem] divide-y divide-border overflow-y-auto rounded-md border border-border"
-        // Keyboard users must be able to scroll this list.
-        tabIndex={0}
-        aria-label={t("people.resultsTitle")}
-      >
-        {people.map((person) => (
-          <PersonRow key={person.name} person={person} />
-        ))}
-      </ul>
-      {withProblems && <p className="text-muted">{t("people.fixHowTo")}</p>}
+    <div className="space-y-4">
+      <h3 ref={headingRef} tabIndex={-1} className="text-lg font-bold">
+        {t("people.summaryAdded", { count: ok })}
+        {bad > 0 && <> {t("people.summaryNeed", { count: bad })}</>}
+      </h3>
+
+      {problems.length > 0 && (
+        <>
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {problems.map((person) => (
+              <PersonRow key={person.name} person={person} />
+            ))}
+          </ul>
+          <p className="text-muted">{t("people.fixHowTo")}</p>
+        </>
+      )}
+
+      {ready.length > 0 && (
+        <Collapsible>
+          <CollapsibleTrigger className="-ml-2">{t("people.showReady", { count: ready.length })}</CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul className="mt-2 divide-y divide-border rounded-md border border-border">
+              {ready.map((person) => (
+                <PersonRow key={person.name} person={person} />
+              ))}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
     </div>
   );
 }

@@ -5,21 +5,22 @@
   "common": {
     "cancel": "Cancel",
     "retry": "Try again",
-    "dismiss": "Dismiss",
+    "dismiss": "Close message",
     "close": "Close",
     "loading": "Loading…"
   },
   "errors": {
     "busy": "Wait until the current task finishes, then try again.",
+    "busyJob": "Lumen is {{job}} right now. You can continue when it finishes.",
     "generic": "Something went wrong. Please try again.",
     "chooseAnotherFolder": "Choose another folder",
     "heading": "Something needs your attention"
   },
   "topBar": {
     "projectLabel": "Project",
-    "close": "Close project",
+    "close": "Back to start",
     "settings": "Settings",
-    "closeBusy": "A task is still running. Press Stop first, or wait until it finishes."
+    "closeBusy": "A task is still running. Wait until it finishes, or stop the search."
   },
   "projects": {
     "title": "Welcome to Lumen",
@@ -28,8 +29,11 @@
     "newHint": "Start fresh for a new event",
     "open": "Open project",
     "openHint": "Continue one you already started",
+    "continue": "Continue {{name}}",
+    "continueHint": "Pick up right where you left off",
     "newFolderHelp": "In the next window, choose an empty folder for Lumen to work in. You can make a new folder there.",
     "recentTitle": "Recent projects",
+    "recentOthersTitle": "Other recent projects",
     "recentEmpty": "The projects you open will show up here.",
     "recentMissing": "This folder can't be found. It may have been moved, or its drive isn't plugged in.",
     "recentOpenLabel": "Open {{name}}",
@@ -41,6 +45,7 @@
       "intro": "Please confirm this to continue.",
       "checkbox": "Everyone in these photos agreed to be recognized by their face, not only to be photographed. For children and teenagers, a parent or guardian agreed.",
       "note": "Lumen works only on this computer. No photo or face ever leaves it.",
+      "mustTick": "Tick the box to continue.",
       "continue": "Continue",
       "cancel": "Cancel"
     }
@@ -50,7 +55,7 @@
     "status": {
       "done": "Done",
       "inProgress": "In progress",
-      "todo": "To do"
+      "toCheck": "To check"
     },
     "people": {
       "title": "People",
@@ -70,7 +75,11 @@
       "summary": "{{auto, number}} recognized · {{review, number}} to check"
     },
     "expand": "Show this step",
-    "collapse": "Hide this step"
+    "collapse": "Hide this step",
+    "next": {
+      "photos": "Next: choose the event photos",
+      "results": "Next: see the results"
+    }
   },
   "people": {
     "heading": "Who are the people at your event?",
@@ -85,10 +94,17 @@
     "working": "Reading the photos of {{person}}…",
     "progress": "{{done, number}} of {{total, number}} people",
     "starting": "Getting ready…",
+    "enrollingTitle": "Adding the people",
     "resultsTitle": "What Lumen found",
+    "summaryAdded_one": "{{count}} person added.",
+    "summaryAdded_other": "{{count}} people added.",
+    "summaryNeed_one": "{{count}} needs another photo.",
+    "summaryNeed_other": "{{count}} need another photo.",
+    "showReady_one": "Show the person added",
+    "showReady_other": "Show the {{count}} people added",
     "outcome": {
-      "enrolled": "Ready",
-      "noUsablePhoto": "No usable photo",
+      "enrolled": "Added",
+      "noUsablePhoto": "Needs a better photo",
       "alreadyEnrolled": "Already added"
     },
     "photosUsed_one": "{{count}} photo used",
@@ -96,8 +112,8 @@
     "photoIssues": "Photos to fix",
     "feedback": {
       "noFace": "No face found",
-      "multipleFaces_one": "{{count}} face found, but only one is wanted",
-      "multipleFaces_other": "{{count}} faces found; only one is wanted",
+      "multipleFaces_one": "{{count}} face found; each photo should show only one",
+      "multipleFaces_other": "{{count}} faces found; each photo should show only one",
       "multipleFacesNoCount": "More than one face",
       "tooSmall": "Face too small",
       "unreadable": "Couldn't open the photo"
@@ -115,8 +131,8 @@
   "photos": {
     "heading": "Where are the event photos?",
     "explain": "Add the folder with the photos. Lumen only reads them. Your originals are never changed or moved.",
-    "tipPeopleFirst": "Tip: add the people first, so Lumen knows who to look for.",
     "add": "Add a photo folder",
+    "firstAddPeople": "First, add the people",
     "addAnother": "Add another folder",
     "pickTitle": "Choose a folder with photos",
     "rootsTitle": "Photo folders",
@@ -126,6 +142,7 @@
     "remap": "Choose where it is now",
     "remapTitle": "Choose the new place of this folder",
     "scanning": "Looking for photos… {{found, number}} found so far",
+    "scanningLabel": "Looking for photos",
     "scanDone_one": "Found {{count}} new photo.",
     "scanDone_other": "Found {{count}} new photos.",
     "scanNothingNew": "No new photos found.",
@@ -134,46 +151,47 @@
     "inProject_other": "{{count}} photos in this project",
     "find": "Find people in photos",
     "continue": "Continue finding people",
-    "findHint": "This can take a while. You can close the app at any time; it will continue where it left off.",
+    "findHint": "This can take a while. You can close Lumen at any time; it will continue where it left off.",
     "starting": "Getting ready…",
     "workingTitle": "Finding people in your photos",
     "pausedTitle": "Paused",
     "stoppingTitle": "Stopping…",
     "pausedHint": "Press Resume when you're ready.",
-    "stoppingHint": "Finishing the current photo. Nothing is lost.",
+    "stoppingHint": "Finishing the current photo. Everything done so far is saved.",
     "progress_one": "{{done, number}} of {{count, number}} photo",
     "progress_other": "{{done, number}} of {{count, number}} photos",
-    "speed": "{{rate}} photos per second",
     "engine": {
       "gpu": "Using your graphics card",
       "cpu": "Using the processor"
     },
-    "fallback": "Your graphics card had a problem, so Lumen switched to the processor. It may be a little slower, but nothing is lost.",
+    "fallback": "Your graphics card had a problem, so Lumen switched to the processor. It may be a little slower, but everything is still being saved.",
     "pause": "Pause",
     "resume": "Resume",
-    "stop": "Stop",
-    "safeToClose": "You can close the app at any time. Nothing is lost, and next time it continues where it left off.",
+    "stop": "Stop searching",
+    "safeToClose": "You can close Lumen safely. It saves everything and picks up where it left off.",
+    "announce": "{{percent}}% of the photos checked",
     "stopConfirm": {
       "title": "Stop finding people?",
-      "body": "Nothing is lost. The photos already checked stay saved, and you can continue later from where you stopped.",
+      "body": "The photos already checked stay saved, and you can continue later from where you stopped.",
       "confirm": "Yes, stop",
       "keepGoing": "No, keep going"
     },
     "allDone": "All photos are checked.",
     "stoppedEarly": "You stopped early. Press “Continue finding people” to check the rest.",
     "problems": {
-      "title_one": "{{count}} photo could not be used",
-      "title_other": "{{count}} photos could not be used",
-      "toggle": "What does this mean?",
+      "title_one": "{{count}} photo could not be used. The rest carried on.",
+      "title_other": "{{count}} photos could not be used. The rest carried on.",
+      "toggle": "Show details",
       "failed_one": "{{count}} photo could not be read",
       "failed_other": "{{count}} photos could not be read",
       "failedWhy": "The file may be damaged. Lumen tried a few times and moved on.",
       "unsupported_one": "{{count}} photo is in a format Lumen can't open",
       "unsupported_other": "{{count}} photos are in a format Lumen can't open",
-      "unsupportedWhy": "Lumen can't open this type of picture. Your other photos are not affected.",
+      "unsupportedWhy": "Lumen can't open this type of picture. Your other photos are fine.",
       "missing_one": "{{count}} photo can't be found anymore",
       "missing_other": "{{count}} photos can't be found anymore",
-      "missingWhy": "The file was moved or deleted, or its drive is not plugged in. Plug it in and press Try again."
+      "missingWhy": "The file was moved or deleted, or its drive is not plugged in. Plug it in and press Look again.",
+      "lookAgain": "Look again"
     },
     "problemsSoFar_one": "{{count}} photo could not be read so far",
     "problemsSoFar_other": "{{count}} photos could not be read so far"
@@ -188,7 +206,7 @@
   },
   "results": {
     "heading": "Who appears in which photos",
-    "explain": "Lumen compares every face with the people you added and sorts them into three groups.",
+    "explain": "Lumen compares every face it found with the people you added.",
     "waiting": "Results will appear here once your photos have been checked.",
     "needPeople": "Add the people first, so Lumen has someone to look for.",
     "matching": "Sorting the faces…",
@@ -196,19 +214,20 @@
     "autoHelp": "Lumen is confident about these faces.",
     "review": "To check",
     "reviewHelp": "Lumen is not sure. A person should take a look.",
-    "unknown": "Unknown",
+    "unknown": "Not identified",
     "unknownHelp": "Faces of people who are not on your list.",
+    "unit_one": "face",
+    "unit_other": "faces",
     "update": "Update results",
+    "soon": "Soon you will be able to check each doubtful face here and save a folder of photos for each person.",
     "updateHelp": "Press this after adding people or photos.",
-    "soonTitle": "Checking the results is coming soon",
-    "soonBody": "Soon you will be able to look at each doubtful face here, and then save a folder of photos for each person.",
     "updated": "Results are up to date."
   },
   "settings": {
     "title": "Settings",
     "language": "Language",
     "advanced": "Advanced options",
-    "advancedHint": "You don't need to change anything here.",
+    "advancedHint": "Everything here is already set up for you.",
     "engine": "Speed",
     "engineHelp": "Automatic picks the fastest choice for this computer.",
     "engineOptions": {

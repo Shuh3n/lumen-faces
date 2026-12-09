@@ -411,6 +411,12 @@ const mockApi: Api = {
   async runState() {
     return state.runState;
   },
+  async engineStatus() {
+    if (state.job !== "process" || state.runState === "idle" || state.runState === "starting") return null;
+    return state.usingCpu
+      ? { target: "cpu", fallbackReason: "device lost" }
+      : { target: "dml", fallbackReason: null };
+  },
   async currentJob() {
     return state.job;
   },

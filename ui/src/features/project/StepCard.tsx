@@ -1,7 +1,8 @@
-import { Check, ChevronDown, Circle, Loader2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { Check, ChevronDown, CircleEllipsis } from "lucide-react";
+import type { ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Spinner } from "../../components/ui/spinner";
 import { cn } from "../../lib/utils";
 import type { StepStatus } from "./steps";
 
@@ -12,29 +13,46 @@ interface StepCardProps {
   /** One line shown when the card is closed. */
   summary: string;
   status: StepStatus;
+  /** Replaces the status word, e.g. "To check" for results that still need a look. */
+  statusLabel?: string;
+  /** The step's job is really running (spinner turns); otherwise "in progress" is a still icon. */
+  working?: boolean;
   expanded: boolean;
   onToggle: () => void;
+  /** Lets the page move focus to this step's heading after a hand-off. */
+  headingRef?: Ref<HTMLHeadingElement>;
   children: ReactNode;
 }
 
-const badge: Record<StepStatus, string> = {
+const badge: Record<Exclude<StepStatus, "todo">, string> = {
   done: "bg-success-soft text-success-ink",
   inProgress: "bg-primary-soft text-on-primary-soft",
-  todo: "bg-sunken text-muted",
 };
 
-export function StepCard({ id, number, title, summary, status, expanded, onToggle, children }: StepCardProps) {
+export function StepCard({
+  id,
+  number,
+  title,
+  summary,
+  status,
+  statusLabel,
+  working = false,
+  expanded,
+  onToggle,
+  headingRef,
+  children,
+}: StepCardProps) {
   const { t } = useTranslation();
-  const statusLabel = t(`steps.status.${status}`);
+  const label = statusLabel ?? (status === "todo" ? null : t(`steps.status.${status}`));
   return (
     <section
       aria-labelledby={`${id}-title`}
       className={cn(
-        "rounded-lg border bg-surface shadow-card transition-colors duration-200",
+        "scroll-mt-4 rounded-lg border bg-surface shadow-card transition-colors duration-200",
         expanded ? "border-primary" : "border-border",
       )}
     >
-      <h2 id={`${id}-title`} className="m-0">
+      <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1} className="m-0 rounded-lg outline-offset-0">
         <button
           type="button"
           aria-expanded={expanded}
@@ -48,17 +66,19 @@ export function StepCard({ id, number, title, summary, status, expanded, onToggl
             <span className="block text-xl font-bold">{title}</span>
             {!expanded && <span className="block truncate text-muted">{summary}</span>}
           </span>
-          <span
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold",
-              badge[status],
-            )}
-          >
-            {status === "done" && <Check className="size-4" strokeWidth={3} aria-hidden />}
-            {status === "inProgress" && <Loader2 className="size-4 animate-spin" aria-hidden />}
-            {status === "todo" && <Circle className="size-4" aria-hidden />}
-            {statusLabel}
-          </span>
+          {status !== "todo" && label && (
+            <span
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold",
+                badge[status],
+              )}
+            >
+              {status === "done" && <Check className="size-4" strokeWidth={3} aria-hidden />}
+              {status === "inProgress" &&
+                (working ? <Spinner className="size-4" /> : <CircleEllipsis className="size-4" aria-hidden />)}
+              {label}
+            </span>
+          )}
           <ChevronDown
             aria-hidden
             className={cn("size-6 shrink-0 text-muted transition-transform duration-200", expanded && "rotate-180")}

@@ -8,7 +8,7 @@ import { isBusy, useJobStore } from "../../state/job-store";
 import { refreshSummary } from "../../state/queries";
 import { PeopleStepView } from "./PeopleStepView";
 
-export function PeopleStep({ peopleCount }: { peopleCount: number }) {
+export function PeopleStep({ peopleCount, onNext }: { peopleCount: number; onNext: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const job = useJobStore();
@@ -35,11 +35,13 @@ export function PeopleStep({ peopleCount }: { peopleCount: number }) {
     <PeopleStepView
       peopleCount={peopleCount}
       busy={isBusy(job) && !enrolling}
+      busyJob={job.activeJob ?? (job.runState !== "idle" ? "process" : null)}
       enrolling={enrolling}
       progress={job.enroll}
       results={job.enrollResult}
       error={commandError ?? jobError}
       onChoose={() => void choose()}
+      onNext={onNext}
       onDismissError={() => {
         setCommandError(null);
         job.dispatch({ type: "dismiss-error" });

@@ -1,7 +1,8 @@
-import { CheckCircle2, FolderPlus, ScanSearch } from "lucide-react";
+import { ArrowRight, CheckCircle2, FolderPlus, ScanSearch, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type {
+  JobKind,
   PhotoCounts,
   ProcessFinished,
   ProcessProgress,
@@ -10,6 +11,7 @@ import type {
   ScanFinished,
   ScanProgress,
 } from "../../api";
+import { BusyNote } from "../../components/busy-note";
 import { ErrorBanner } from "../../components/error-banner";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
@@ -25,6 +27,8 @@ export interface PhotosStepViewProps {
   peopleCount: number;
   /** Another job (people or results) holds the single job slot. */
   busy: boolean;
+  /** Which job it is, so the note can name it. */
+  busyJob?: JobKind | null;
   isScanning: boolean;
   scan: ScanProgress | null;
   scanResult: ScanFinished | null;
@@ -34,6 +38,10 @@ export interface PhotosStepViewProps {
   fellBack: boolean;
   processResult: ProcessFinished | null;
   error: UserError | null;
+  /** Opens step 1, for when nobody has been added yet. */
+  onGoToPeople: () => void;
+  /** Opens step 3 (results). Offered once every photo is checked. */
+  onNext: () => void;
   onAddFolder: () => void;
   onRemapRoot: (id: number) => void;
   onStart: () => void;
@@ -87,10 +95,6 @@ export function PhotosStepView(props: PhotosStepViewProps) {
         <>
           {props.isScanning && <ScanProgressView scan={props.scan} />}
 
-          {!props.isScanning && props.peopleCount === 0 && counts.total > 0 && waiting > 0 && (
-            <Callout tone="info">{t("photos.tipPeopleFirst")}</Callout>
-          )}
-
           <RootList roots={props.roots} disabled={locked} onRemap={props.onRemapRoot} />
 
           {props.scanResult && !props.isScanning && <ScanSummary result={props.scanResult} />}
@@ -98,7 +102,14 @@ export function PhotosStepView(props: PhotosStepViewProps) {
           {counts.total > 0 && <p className="text-muted">{t("photos.inProject", { count: counts.total })}</p>}
 
           <div className="space-y-3">
-            {waiting > 0 && !props.isScanning && (
+            {waiting > 0 && !props.isScanning && props.peopleCount === 0 && (
+              // Searching without anyone to look for would be pointless: send them to step 1 instead.
+              <Button size="lg" variant="primary" onClick={props.onGoToPeople} className="w-full sm:w-auto">
+                <Users aria-hidden />
+                {t("photos.firstAddPeople")}
+              </Button>
+            )}
+            {waiting > 0 && !props.isScanning && props.peopleCount > 0 && (
               <>
                 <Button size="lg" variant="primary" onClick={props.onStart} disabled={locked} className="w-full sm:w-auto">
                   <ScanSearch aria-hidden />
@@ -124,10 +135,17 @@ export function PhotosStepView(props: PhotosStepViewProps) {
                 {props.roots.length === 0 ? t("photos.add") : t("photos.addAnother")}
               </Button>
             )}
-            {props.busy && <p className="text-muted">{t("errors.busy")}</p>}
+            {props.busy && <BusyNote job={props.busyJob} />}
           </div>
 
           <ProblemPhotos counts={counts} onRescan={props.onRescan} disabled={locked} />
+
+          {allChecked && !props.isScanning && (
+            <Button size="lg" variant="primary" onClick={props.onNext} className="w-full sm:w-auto">
+              {t("steps.next.results")}
+              <ArrowRight aria-hidden />
+            </Button>
+          )}
         </>
       )}
     </div>
@@ -138,7 +156,8 @@ function ScanProgressView({ scan }: { scan: ScanProgress | null }) {
   const { t } = useTranslation();
   return (
     <div className="space-y-2" aria-live="polite">
-      <Progress value={null} label={t("photos.scanning", { found: scan?.found ?? 0 })} />
+      {/* The label is static; the live count below is the only text that changes, so a screen reader hears it once. */}
+      <Progress value={null} label={t("photos.scanningLabel")} />
       <p className="font-semibold">{t("photos.scanning", { found: scan?.found ?? 0 })}</p>
     </div>
   );

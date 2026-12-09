@@ -20,6 +20,8 @@
   --border-strong: #8c7f6c; /* 3.6:1+ on bg and surface: input and control outlines */
   --ink: #26211b;
   --ink-muted: #5e5547;
+  --disabled-bg: #e4dccd;
+  --disabled-ink: #5e5547;
 
   --primary: #0e5e5b;
   --primary-hover: #0a4a47;
@@ -51,10 +53,12 @@
     --bg: #181512;
     --surface: #221e1a;
     --sunken: #2b2620;
-    --border: #3d362d;
+    --border: #4a4237;
     --border-strong: #8f8472;
     --ink: #f2ebdf;
     --ink-muted: #bdb2a0;
+    --disabled-bg: #3d362d;
+    --disabled-ink: #bdb2a0;
 
     --primary: #5fc7c0;
     --primary-hover: #7ad6d0;
@@ -65,7 +69,7 @@
     --success: #7fcb8f;
     --success-soft: #1e3324;
     --success-ink: #bde6c6;
-    --warn-soft: #3a2d10;
+    --warn-soft: #4a3612;
     --warn-ink: #f3d18b;
     --danger: #f08a82;
     --danger-soft: #3c1d1b;
@@ -86,6 +90,8 @@
   --color-border-strong: var(--border-strong);
   --color-ink: var(--ink);
   --color-muted: var(--ink-muted);
+  --color-disabled-bg: var(--disabled-bg);
+  --color-disabled-ink: var(--disabled-ink);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-on-primary: var(--on-primary);
@@ -146,6 +152,7 @@
       transparent 70%
     );
     background-repeat: no-repeat;
+    background-attachment: fixed;
     font-size: var(--text-base);
     line-height: 1.6;
   }
@@ -204,6 +211,19 @@
   to {
     transform: translateX(250%);
   }
+}
+
+@keyframes lumen-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@utility animate-fade {
+  animation: lumen-fade var(--duration) var(--ease) both;
 }
 
 @utility animate-pop {

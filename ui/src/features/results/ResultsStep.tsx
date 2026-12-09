@@ -18,6 +18,7 @@ export function ResultsStep({ summary, photosReady }: { summary: ProjectSummary;
       peopleCount={summary.peopleCount}
       matching={job.activeJob === "match"}
       busy={job.activeJob !== null && job.activeJob !== "match"}
+      busyJob={job.activeJob}
       error={job.error?.job === "match" ? job.error.error : null}
       onUpdate={() => void runMatch(client)}
       onDismissError={() => job.dispatch({ type: "dismiss-error" })}

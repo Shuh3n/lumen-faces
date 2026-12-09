@@ -10,7 +10,10 @@ interface ProgressProps {
   paused?: boolean;
 }
 
-/** Large, honest progress bar. Indeterminate (a gentle sheen) only while the total is unknown. */
+/**
+ * Large, honest progress bar. Indeterminate (a gentle sheen) only while the total is unknown,
+ * and only when motion is welcome. Paused is a different color, never a faded one.
+ */
 export function Progress({ value, label, valueText, className, paused = false }: ProgressProps) {
   const known = value !== null;
   return (
@@ -25,13 +28,15 @@ export function Progress({ value, label, valueText, className, paused = false }:
     >
       <div
         className={cn(
-          "h-full rounded-full bg-primary transition-[width] duration-300 ease-out",
-          paused && "opacity-60",
+          "h-full rounded-full transition-[width] duration-300 ease-out",
+          paused ? "bg-border-strong" : "bg-primary",
+          // Unknown total: a partial bar plus sheen; with reduced motion, a plain full neutral bar.
+          !known && "w-[35%] motion-reduce:w-full motion-reduce:bg-border-strong",
         )}
-        style={{ width: known ? `${Math.max(2, value)}%` : "35%" }}
+        style={known ? { width: `${Math.max(2, value)}%` } : undefined}
       />
       {!known && (
-        <div className="absolute inset-y-0 left-0 w-1/3 animate-[lumen-sheen_1.6s_ease-in-out_infinite] bg-glow/40" />
+        <div className="absolute inset-y-0 left-0 w-1/3 animate-[lumen-sheen_1.6s_ease-in-out_infinite] bg-glow/40 motion-reduce:hidden" />
       )}
     </div>
   );

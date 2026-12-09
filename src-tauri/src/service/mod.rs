@@ -35,8 +35,8 @@ pub use engine::{BuiltEngine, EngineFactory};
 pub use error::AppError;
 pub use events::{AppEvent, EventSink};
 pub use types::{
-    EngineOptions, EnginePreference, JobKind, MatchSummary, ProjectSummary, RecentProject,
-    RecognizerChoice, RootInfo, RunStateDto,
+    EngineInfo, EngineOptions, EnginePreference, JobKind, MatchSummary, ProjectSummary,
+    RecentProject, RecognizerChoice, RootInfo, RunStateDto,
 };
 
 use events::{JobError, ProcessState};
@@ -79,6 +79,8 @@ struct Job {
     control: Option<RunControl>,
     /// False while the models are still loading.
     engine_ready: bool,
+    /// The engine in use, once the models are loaded.
+    engine: Option<EngineInfo>,
 }
 
 #[derive(Default)]
@@ -142,6 +144,7 @@ impl Inner {
                 kind: JobKind::Process,
                 control: Some(control),
                 engine_ready,
+                ..
             }) => match control.state() {
                 RunState::Running if !engine_ready => RunStateDto::Starting,
                 RunState::Running => RunStateDto::Running,
@@ -152,9 +155,20 @@ impl Inner {
         }
     }
 
-    pub(crate) fn mark_engine_ready(&self) {
+    pub(crate) fn mark_engine_ready(&self, info: EngineInfo) {
         if let Some(job) = self.lock().job.as_mut() {
             job.engine_ready = true;
+            job.engine = Some(info);
+        }
+    }
+
+    /// The graphics card was given up on: the run continues on the processor.
+    pub(crate) fn mark_engine_fallback(&self, reason: &str) {
+        if let Some(job) = self.lock().job.as_mut()
+            && let Some(engine) = job.engine.as_mut()
+        {
+            engine.target = "cpu".to_owned();
+            engine.fallback_reason = Some(reason.to_owned());
         }
     }
 
@@ -335,6 +349,16 @@ impl AppService {
         self.inner.lock().job.as_ref().map(|j| j.kind)
     }
 
+    /// The engine the running job uses; `None` until its models are loaded (and when no
+    /// job needs one). Lets a reloaded window show it again.
+    pub fn engine_status(&self) -> Option<EngineInfo> {
+        self.inner
+            .lock()
+            .job
+            .as_ref()
+            .and_then(|j| j.engine.clone())
+    }
+
     /// Reports `busy` early, so it wins over argument checks.
     fn ensure_idle(&self) -> Result<(), AppError> {
         if self.inner.lock().job.is_some() {
@@ -352,6 +376,7 @@ impl AppService {
             kind,
             control: None,
             engine_ready: true,
+            engine: None,
         });
         Ok(InlineJob(&self.inner))
     }
@@ -377,6 +402,7 @@ impl AppService {
                 kind,
                 control,
                 engine_ready: false,
+                engine: None,
             });
             project
         };

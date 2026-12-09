@@ -2,9 +2,11 @@ import { CheckCircle2, HelpCircle, RefreshCw, SearchCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { JobKind } from "../../api";
+import { BusyNote } from "../../components/busy-note";
 import { ErrorBanner } from "../../components/error-banner";
 import { Button } from "../../components/ui/button";
-import { Callout } from "../../components/ui/callout";
+import { Spinner } from "../../components/ui/spinner";
 import type { UserError } from "../../lib/errors";
 import { cn } from "../../lib/utils";
 
@@ -16,6 +18,7 @@ export interface ResultsStepViewProps {
   matching: boolean;
   /** Another job holds the single job slot. */
   busy: boolean;
+  busyJob?: JobKind | null;
   error: UserError | null;
   onUpdate: () => void;
   onDismissError: () => void;
@@ -27,6 +30,7 @@ export function ResultsStepView({
   peopleCount,
   matching,
   busy,
+  busyJob,
   error,
   onUpdate,
   onDismissError,
@@ -52,7 +56,7 @@ export function ResultsStepView({
 
       {matching && (
         <p className="flex items-center gap-2 font-semibold" role="status">
-          <RefreshCw className="size-5 animate-spin" aria-hidden />
+          <Spinner className="size-5" />
           {t("results.matching")}
         </p>
       )}
@@ -88,21 +92,16 @@ export function ResultsStepView({
       )}
 
       <div className="space-y-2">
-        <Button
-          variant={results || !canUpdate ? "secondary" : "primary"}
-          size={results || !canUpdate ? "default" : "lg"}
-          onClick={onUpdate}
-          disabled={!canUpdate || matching || busy}
-        >
+        {/* Matching runs by itself after every search; this is only for after changing people. */}
+        <Button variant="secondary" onClick={onUpdate} disabled={!canUpdate || matching || busy}>
           <RefreshCw aria-hidden />
           {t("results.update")}
         </Button>
         <p className="text-muted">{t("results.updateHelp")}</p>
+        {busy && <BusyNote job={busyJob} />}
       </div>
 
-      <Callout tone="info" title={t("results.soonTitle")} className="border-2 border-dashed border-primary/40">
-        {t("results.soonBody")}
-      </Callout>
+      <p className="text-muted">{t("results.soon")}</p>
     </div>
   );
 }
@@ -126,6 +125,7 @@ function Stat({
   help: string;
   value: number;
 }) {
+  const { t, i18n } = useTranslation();
   return (
     <div className={cn("rounded-md p-4 [&_svg]:size-6", statTone[tone])}>
       <dt className="flex items-center gap-2 font-semibold">
@@ -133,7 +133,9 @@ function Stat({
         {label}
       </dt>
       <dd className="mt-1">
-        <span className="block text-3xl font-bold tabular-nums">{value.toLocaleString()}</span>
+        <span className="block text-3xl font-bold tabular-nums">
+          {value.toLocaleString(i18n.language)} <span className="text-base font-semibold">{t("results.unit", { count: value })}</span>
+        </span>
         <span className="block">{help}</span>
       </dd>
     </div>

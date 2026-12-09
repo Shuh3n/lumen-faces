@@ -1,4 +1,5 @@
 import { Cpu, Pause, Play, ShieldCheck, Square, Zap } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ProcessProgress, RunStateDto } from "../../api";
@@ -15,7 +16,8 @@ import {
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
 import { Progress } from "../../components/ui/progress";
-import { formatEta, formatRate, percentOf } from "../../lib/format";
+import { announcedPercent, formatEta, percentOf } from "../../lib/format";
+import { useFocusOnMount } from "../../lib/use-focus";
 
 export interface ProcessingPanelProps {
   runState: Exclude<RunStateDto, "idle">;
@@ -36,7 +38,7 @@ export function ProcessingPanel({
   onResume,
   onStop,
 }: ProcessingPanelProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const paused = runState === "paused";
   const transitioning = runState === "starting" || runState === "stopping";
   const percent = progress ? percentOf(progress.processed, progress.total) : null;
@@ -53,14 +55,37 @@ export function ProcessingPanel({
           ? t("photos.starting")
           : t("photos.workingTitle");
 
+  // The Start button that was just pressed is gone, so focus lands on this block's heading. When
+  // Pause and Resume swap places, focus follows to whichever one is now showing.
+  const heading = useFocusOnMount<HTMLHeadingElement>();
+  const mainControl = useRef<HTMLButtonElement>(null);
+  const previousState = useRef(runState);
+  useEffect(() => {
+    const before = previousState.current;
+    previousState.current = runState;
+    const swapped = (before === "running" && runState === "paused") || (before === "paused" && runState === "running");
+    if (swapped) mainControl.current?.focus();
+  }, [runState]);
+
+  // Confirming "stop" closes the dialog and disables its trigger: send focus to the heading instead
+  // of letting it fall back to a disabled button.
+  const stopConfirmed = useRef(false);
+
   return (
     <div className="space-y-5">
       <div className="space-y-3">
         <div className="flex items-baseline justify-between gap-4">
-          <h3 className="text-lg font-bold">{title}</h3>
+          <h3 ref={heading} tabIndex={-1} className="text-lg font-bold">
+            {title}
+          </h3>
           {percent !== null && <span className="text-2xl font-bold tabular-nums">{percent}%</span>}
         </div>
         <Progress value={percent} label={title} valueText={counts} paused={paused} />
+        <p className="flex items-start gap-2 text-lg font-semibold">
+          <ShieldCheck className="mt-0.5 size-6 shrink-0 text-success" aria-hidden />
+          {t("photos.safeToClose")}
+        </p>
+        <ProgressAnnouncer percent={runState === "running" ? percent : null} />
         <div aria-live="off" className="space-y-1">
           {runState === "running" && progress ? (
             <p className="text-lg font-semibold">
@@ -73,9 +98,6 @@ export function ProcessingPanel({
           {runState === "stopping" && <p className="text-muted">{t("photos.stoppingHint")}</p>}
         </div>
         <ul className="flex flex-wrap gap-x-6 gap-y-1 text-muted">
-          {progress?.photosPerSecond != null && progress.photosPerSecond > 0 && (
-            <li>{t("photos.speed", { rate: formatRate(progress.photosPerSecond, i18n.language) })}</li>
-          )}
           {engine && (
             <li className="inline-flex items-center gap-1.5">
               {engine === "gpu" ? <Zap className="size-4" aria-hidden /> : <Cpu className="size-4" aria-hidden />}
@@ -88,14 +110,14 @@ export function ProcessingPanel({
 
       {fellBack && <Callout tone="info">{t("photos.fallback")}</Callout>}
 
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         {paused ? (
-          <Button variant="primary" size="lg" onClick={onResume}>
+          <Button ref={mainControl} variant="primary" size="lg" onClick={onResume}>
             <Play aria-hidden />
             {t("photos.resume")}
           </Button>
         ) : (
-          <Button variant="secondary" size="lg" onClick={onPause} disabled={transitioning}>
+          <Button ref={mainControl} variant="primary" size="lg" onClick={onPause} disabled={transitioning}>
             <Pause aria-hidden />
             {t("photos.pause")}
           </Button>
@@ -103,26 +125,49 @@ export function ProcessingPanel({
 
         <AlertDialog>
           <AlertDialogTrigger asChild>
-            <Button variant="secondary" size="lg" disabled={runState === "stopping"}>
+            <Button variant="ghost" disabled={runState === "stopping"}>
               <Square aria-hidden />
               {t("photos.stop")}
             </Button>
           </AlertDialogTrigger>
-          <AlertDialogContent>
+          <AlertDialogContent
+            onCloseAutoFocus={(event) => {
+              if (!stopConfirmed.current) return;
+              stopConfirmed.current = false;
+              event.preventDefault();
+              heading.current?.focus();
+            }}
+          >
             <AlertDialogTitle>{t("photos.stopConfirm.title")}</AlertDialogTitle>
             <AlertDialogDescription>{t("photos.stopConfirm.body")}</AlertDialogDescription>
             <AlertDialogFooter>
-              <AlertDialogAction onClick={onStop}>{t("photos.stopConfirm.confirm")}</AlertDialogAction>
+              <AlertDialogAction
+                onClick={() => {
+                  stopConfirmed.current = true;
+                  onStop();
+                }}
+              >
+                {t("photos.stopConfirm.confirm")}
+              </AlertDialogAction>
               <AlertDialogCancel>{t("photos.stopConfirm.keepGoing")}</AlertDialogCancel>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
       </div>
-
-      <p className="flex items-start gap-2 text-muted">
-        <ShieldCheck className="mt-0.5 size-5 shrink-0" aria-hidden />
-        {t("photos.safeToClose")}
-      </p>
     </div>
+  );
+}
+
+/**
+ * A polite screen-reader message that changes only every 10%, so people hear "40% of the photos
+ * checked" a handful of times instead of on every tick. Invisible on screen.
+ */
+export function ProgressAnnouncer({ percent }: { percent: number | null }) {
+  const { t } = useTranslation();
+  const step = announcedPercent(percent);
+  return (
+    <p role="status" aria-live="polite" className="sr-only">
+      {step !== null && step > 0 ? t("photos.announce", { percent: step }) : ""}
+    </p>
   );
 }

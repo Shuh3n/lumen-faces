@@ -9,6 +9,7 @@ export type {
   AppError,
   Decisions,
   EngineFallback,
+  EngineInfo,
   EngineOptions,
   EnginePreference,
   EngineReady,
@@ -68,6 +69,7 @@ const realApi = {
   stopProcessing: () => unwrap(commands.stopProcessing()),
   runState: () => unwrap(commands.runState()),
   currentJob: () => unwrap(commands.currentJob()),
+  engineStatus: () => unwrap(commands.engineStatus()),
   runMatch: () => unwrap(commands.runMatch()),
 };
 

@@ -13,10 +13,13 @@ export function DialogContent({
   children,
   closeLabel,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & { closeLabel: string }) {
+}: ComponentProps<typeof DialogPrimitive.Content> & {
+  /** Label of the corner close button. Leave out when the dialog has its own single cancel path. */
+  closeLabel?: string;
+}) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/55 animate-rise" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/55 animate-fade" />
       <DialogPrimitive.Content
         className={cn(
           "fixed top-1/2 left-1/2 z-50 w-[min(92vw,34rem)] max-h-[90vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto",
@@ -26,12 +29,14 @@ export function DialogContent({
         {...props}
       >
         {children}
-        <DialogPrimitive.Close
-          aria-label={closeLabel}
-          className="absolute top-3 right-3 grid min-h-11 min-w-11 place-content-center rounded-md text-muted hover:bg-sunken hover:text-ink"
-        >
-          <X className="size-6" aria-hidden />
-        </DialogPrimitive.Close>
+        {closeLabel && (
+          <DialogPrimitive.Close
+            aria-label={closeLabel}
+            className="absolute top-3 right-3 grid min-h-11 min-w-11 place-content-center rounded-md text-muted hover:bg-sunken hover:text-ink"
+          >
+            <X className="size-6" aria-hidden />
+          </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

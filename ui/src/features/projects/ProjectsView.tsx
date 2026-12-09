@@ -1,9 +1,10 @@
-import { Clock, FolderOpen, FolderPlus, FolderX, Loader2 } from "lucide-react";
+import { ArrowRight, Clock, FolderOpen, FolderPlus, FolderX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { RecentProject } from "../../api";
 import { ErrorBanner } from "../../components/error-banner";
 import { Button } from "../../components/ui/button";
+import { Spinner } from "../../components/ui/spinner";
 import type { UserError } from "../../lib/errors";
 import { cn } from "../../lib/utils";
 
@@ -24,6 +25,9 @@ export function ProjectsView(props: ProjectsViewProps) {
   const { t, i18n } = useTranslation();
   const { recent, working, error } = props;
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" });
+  // The project they most likely want: the latest one, when it is still there.
+  const latest = recent?.[0]?.exists ? recent[0] : undefined;
+  const others = latest ? (recent ?? []).slice(1) : recent;
 
   return (
     <div className="space-y-10">
@@ -41,9 +45,33 @@ export function ProjectsView(props: ProjectsViewProps) {
         />
       )}
 
+      {latest && (
+        <button
+          type="button"
+          disabled={working}
+          onClick={() => props.onOpenRecent(latest)}
+          className="flex min-h-28 w-full items-center gap-5 rounded-lg bg-primary px-6 py-5 text-left text-on-primary shadow-card transition-colors duration-200 hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-disabled-ink disabled:shadow-none"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-2xl font-bold">{t("projects.continue", { name: latest.name })}</span>
+            <span className="block text-lg">{t("projects.continueHint")}</span>
+            <span className="mt-1 block truncate text-base" title={latest.dir}>
+              {latest.dir} · {dateFormat.format(new Date(latest.lastOpened * 1000))}
+            </span>
+          </span>
+          <ArrowRight className="size-8 shrink-0" aria-hidden />
+        </button>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Button size="lg" variant="primary" className="w-full" onClick={props.onNew} disabled={working}>
+          <Button
+            size="lg"
+            variant={latest ? "secondary" : "primary"}
+            className={latest ? "w-full border-primary text-primary" : "w-full"}
+            onClick={props.onNew}
+            disabled={working}
+          >
             <FolderPlus aria-hidden />
             {t("projects.new")}
           </Button>
@@ -60,22 +88,23 @@ export function ProjectsView(props: ProjectsViewProps) {
 
       {working && (
         <p className="flex items-center justify-center gap-2 font-semibold" role="status">
-          <Loader2 className="size-5 animate-spin" aria-hidden />
+          <Spinner className="size-5" />
           {t("projects.working")}
         </p>
       )}
 
+      {(others === undefined || others.length > 0 || !latest) && (
       <section aria-labelledby="recent-title" className="space-y-3">
         <h2 id="recent-title" className="text-xl font-bold">
-          {t("projects.recentTitle")}
+          {latest ? t("projects.recentOthersTitle") : t("projects.recentTitle")}
         </h2>
-        {recent === undefined ? null : recent.length === 0 ? (
+        {others === undefined ? null : others.length === 0 ? (
           <p className="rounded-md border border-dashed border-border-strong p-5 text-muted">
             {t("projects.recentEmpty")}
           </p>
         ) : (
           <ul className="space-y-2">
-            {recent.map((project) => (
+            {others.map((project) => (
               <li key={project.dir}>
                 <button
                   type="button"
@@ -112,6 +141,7 @@ export function ProjectsView(props: ProjectsViewProps) {
           </ul>
         )}
       </section>
+      )}
     </div>
   );
 }

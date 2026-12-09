@@ -35,6 +35,21 @@ describe("reduceJob", () => {
     expect(done.scanResult?.inserted).toBe(10);
   });
 
+  it("clears the stale scan result when processing starts", () => {
+    const state = run([
+      { type: "job-started", job: "scan" },
+      {
+        type: "scan-finished",
+        payload: {
+          inserted: 5, unchanged: 0, moved: 0, reappeared: 0, missing: 0,
+          files: 5, unreadable: 0, unavailableRoots: [],
+        },
+      },
+      { type: "job-started", job: "process" },
+    ]);
+    expect(state.scanResult).toBeNull();
+  });
+
   it("tracks enrollment progress and keeps the per-person results", () => {
     const state = run([
       { type: "job-started", job: "enroll" },
@@ -156,6 +171,23 @@ describe("reduceJob", () => {
 
     const nothing = run([{ type: "hydrate", runState: "idle", job: null }]);
     expect(nothing).toEqual(initialJobState);
+  });
+
+  it("restores which engine a live run is using, and whether it fell back", () => {
+    const gpu = run([
+      { type: "hydrate", runState: "running", job: "process", engine: { target: "dml", fallbackReason: null } },
+    ]);
+    expect(gpu.engine).toBe("gpu");
+    expect(gpu.fellBack).toBe(false);
+
+    const cpu = run([
+      { type: "hydrate", runState: "running", job: "process", engine: { target: "cpu", fallbackReason: "device lost" } },
+    ]);
+    expect(cpu.engine).toBe("cpu");
+    expect(cpu.fellBack).toBe(true);
+
+    const none = run([{ type: "hydrate", runState: "running", job: "process", engine: null }]);
+    expect(none.engine).toBeNull();
   });
 
   it("treats a paused run as the processing job even without a reported job", () => {

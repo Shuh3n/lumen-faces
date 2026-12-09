@@ -19,7 +19,13 @@ export function displayName(name: string): string {
   return name.replace(/_/g, " ").trim();
 }
 
-/** True when any person has a photo that needs fixing or no usable photo at all. */
-export function hasProblems(people: readonly { outcome: string; feedback: readonly PhotoFeedback[] }[] | null): boolean {
-  return people?.some((p) => p.outcome === "noUsablePhoto" || p.feedback.some(isProblem)) ?? false;
+/** True when someone could not be added at all and needs another photo. */
+export function hasProblems(people: readonly { outcome: string }[] | null): boolean {
+  return people?.some((p) => p.outcome === "noUsablePhoto") ?? false;
+}
+
+/** Counts for the summary line: people added (or already there) and people who need another photo. */
+export function summarizeEnrollment(people: readonly { outcome: string }[]): { ok: number; bad: number } {
+  const bad = people.filter((p) => p.outcome === "noUsablePhoto").length;
+  return { ok: people.length - bad, bad };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import i18n from ".";
 import en from "./en.json";
 import es from "./es.json";
 import { resolveLanguage } from "./language";
@@ -57,5 +58,25 @@ describe("resolveLanguage", () => {
     expect(resolveLanguage(null, "fr-FR")).toBe("en");
     expect(resolveLanguage("klingon", "es-ES")).toBe("es");
     expect(resolveLanguage(null, undefined)).toBe("en");
+  });
+});
+
+describe("document language", () => {
+  it("keeps <html lang> in step with the active language", async () => {
+    await i18n.changeLanguage("es");
+    expect(document.documentElement.lang).toBe("es");
+    await i18n.changeLanguage("en");
+    expect(document.documentElement.lang).toBe("en");
+  });
+});
+
+describe("copy rules", () => {
+  const all = (tree: unknown): string[] =>
+    keysOf(tree).map((key) => key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], tree) as string);
+
+  it("never uses Spain-only or button-jargon words in Spanish", () => {
+    for (const text of all(es)) {
+      expect(text).not.toMatch(/ordenador|[Pp]ulsa|No se pierde nada/);
+    }
   });
 });

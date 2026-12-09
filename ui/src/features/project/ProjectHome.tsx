@@ -6,6 +6,7 @@ import { api, type ProjectSummary } from "../../api";
 import { AppHeader } from "../../components/app-header";
 import { Callout } from "../../components/ui/callout";
 import { toUserError, type UserError } from "../../lib/errors";
+import { scrollBehavior } from "../../lib/use-focus";
 import { useJobStore } from "../../state/job-store";
 import { setOpenProject } from "../../state/queries";
 import { hasProblems } from "../people/feedback";
@@ -13,7 +14,7 @@ import { PeopleStep } from "../people/PeopleStep";
 import { PhotosStep } from "../photos/PhotosStep";
 import { ResultsStep } from "../results/ResultsStep";
 import { StepCard } from "./StepCard";
-import { deriveSteps, type StepId, STEP_ORDER, type StepStatus } from "./steps";
+import { deriveSteps, type StepId, STEP_ORDER, type StepStatus, stepIsWorking } from "./steps";
 
 interface ProjectHomeProps {
   summary: ProjectSummary;
@@ -32,6 +33,10 @@ export function ProjectHome({ summary, onOpenSettings }: ProjectHomeProps) {
   const steps = deriveSteps(summary, { activeJob, runState });
   const expanded: StepId | null = chosen === "none" ? null : (chosen ?? steps.current);
 
+  // Step headings, so a hand-off can scroll to the next card and put focus on it.
+  const headings = useRef<Partial<Record<StepId, HTMLHeadingElement | null>>>({});
+  const [arrival, setArrival] = useState<StepId | null>(null);
+
   // When the flow moves on (a step finishes), follow it instead of staying on an old card.
   // Exception: if enrolling left photos to fix, stay put so the advice is not hidden.
   const previous = useRef(steps.current);
@@ -40,7 +45,23 @@ export function ProjectHome({ summary, onOpenSettings }: ProjectHomeProps) {
     previous.current = steps.current;
     const needsAttention = before === "people" && hasProblems(useJobStore.getState().enrollResult);
     setChosen(needsAttention ? "people" : null);
+    if (before !== steps.current && !needsAttention) setArrival(steps.current);
   }, [steps.current]);
+
+  // Runs after the new card is open: bring it into view and give it keyboard/screen-reader focus.
+  useEffect(() => {
+    if (!arrival) return;
+    const heading = headings.current[arrival];
+    heading?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+    heading?.focus({ preventScroll: true });
+    setArrival(null);
+  }, [arrival]);
+
+  /** The "Next" buttons: close this card, open that one, and move focus there. */
+  function goTo(id: StepId) {
+    setChosen(id);
+    setArrival(id);
+  }
 
   async function closeProject() {
     setCloseError(null);
@@ -63,7 +84,7 @@ export function ProjectHome({ summary, onOpenSettings }: ProjectHomeProps) {
         ? t("steps.photos.summary", { count: summary.counts.total - summary.counts.pending - summary.counts.processing })
         : t("steps.photos.summaryNone"),
     results:
-      steps.results === "done"
+      steps.results === "done" || steps.resultsToCheck
         ? t("steps.results.summary", { auto: summary.decisions.auto, review: summary.decisions.review })
         : t("steps.results.summaryNone"),
   };
@@ -97,11 +118,18 @@ export function ProjectHome({ summary, onOpenSettings }: ProjectHomeProps) {
             title={titles[id]}
             summary={summaries[id]}
             status={status[id]}
+            statusLabel={id === "results" && steps.resultsToCheck ? t("steps.status.toCheck") : undefined}
+            working={stepIsWorking(id, { activeJob, runState })}
+            headingRef={(node) => {
+              headings.current[id] = node;
+            }}
             expanded={expanded === id}
             onToggle={() => setChosen(expanded === id ? "none" : id)}
           >
-            {id === "people" && <PeopleStep peopleCount={summary.peopleCount} />}
-            {id === "photos" && <PhotosStep summary={summary} />}
+            {id === "people" && <PeopleStep peopleCount={summary.peopleCount} onNext={() => goTo("photos")} />}
+            {id === "photos" && (
+              <PhotosStep summary={summary} onGoToPeople={() => goTo("people")} onNext={() => goTo("results")} />
+            )}
             {id === "results" && <ResultsStep summary={summary} photosReady={steps.photos === "done"} />}
           </StepCard>
         ))}

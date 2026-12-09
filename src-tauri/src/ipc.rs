@@ -14,7 +14,7 @@ use crate::service::events::{
     ProcessProgress, ProcessState, ScanFinished, ScanProgress,
 };
 use crate::service::{
-    AppError, AppEvent, AppService, EngineOptions, EventSink, JobKind, MatchSummary,
+    AppError, AppEvent, AppService, EngineInfo, EngineOptions, EventSink, JobKind, MatchSummary,
     ProjectSummary, RecentProject, RootInfo, RunStateDto,
 };
 
@@ -172,6 +172,11 @@ async fn current_job(service: State<'_, AppService>) -> Result<Option<JobKind>, 
 }
 
 #[tauri::command]
+async fn engine_status(service: State<'_, AppService>) -> Result<Option<EngineInfo>, AppError> {
+    blocking(&service, |s| Ok(s.engine_status())).await
+}
+
+#[tauri::command]
 async fn run_match(service: State<'_, AppService>) -> Result<MatchSummary, AppError> {
     blocking(&service, AppService::run_match).await
 }
@@ -196,6 +201,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             stop_processing,
             run_state,
             current_job,
+            engine_status,
             run_match,
         ])
         .events(collect_events![

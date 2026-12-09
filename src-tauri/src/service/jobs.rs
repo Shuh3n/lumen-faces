@@ -20,11 +20,11 @@ use super::Inner;
 use super::engine::BuiltEngine;
 use super::error::AppError;
 use super::events::{
-    AppEvent, EngineReady, EnrollFinished, EnrollOutcome, EnrollProgress, EnrolledPerson, JobError,
-    PhotoFeedback, PhotoResult, ProcessFinished, ProcessState, ScanFinished,
+    AppEvent, EngineReady, EnrollFinished, EnrollOutcome, EnrollProgress, EnrolledPerson,
+    EventSink, JobError, PhotoFeedback, PhotoResult, ProcessFinished, ProcessState, ScanFinished,
 };
 use super::progress::{ProcessSink, ScanSink};
-use super::types::{EngineOptions, JobKind, RunStateDto};
+use super::types::{EngineInfo, EngineOptions, JobKind, RunStateDto};
 
 /// The events that end a job that could not do its work.
 pub(super) fn failure(kind: JobKind, error: AppError) -> Vec<AppEvent> {
@@ -215,6 +215,20 @@ fn backup_loop(store: &SqliteStore, done: &mpsc::Receiver<()>, interval: Duratio
     }
 }
 
+/// Forwards to the real sink, and remembers a mid-run fallback so `engine_status` stays true.
+struct EngineTrackingSink {
+    inner: Arc<Inner>,
+}
+
+impl EventSink for EngineTrackingSink {
+    fn emit(&self, event: AppEvent) {
+        if let AppEvent::EngineFallback(fallback) = &event {
+            self.inner.mark_engine_fallback(&fallback.reason);
+        }
+        self.inner.emit(event);
+    }
+}
+
 pub(super) fn process(
     inner: &Arc<Inner>,
     project: Arc<Project>,
@@ -247,7 +261,10 @@ fn process_all(
     {
         return Err(AppError::model_mismatch());
     }
-    inner.mark_engine_ready();
+    inner.mark_engine_ready(EngineInfo {
+        target: target.clone(),
+        fallback_reason: fallback_reason.clone(),
+    });
     inner.emit(AppEvent::EngineReady(EngineReady {
         target,
         fallback_reason,
@@ -262,10 +279,10 @@ fn process_all(
         channel_capacity: threads.max(8),
         claim_batch: threads.max(4),
     };
-    let sink = ProcessSink::new(
-        Arc::clone(&inner.deps.sink),
-        inner.deps.settings.progress_interval,
-    );
+    let tracking: Arc<dyn EventSink> = Arc::new(EngineTrackingSink {
+        inner: Arc::clone(inner),
+    });
+    let sink = ProcessSink::new(tracking, inner.deps.settings.progress_interval);
     let awake = inner.deps.keep_awake.hold();
     let result = thread::scope(|scope| {
         let (done_tx, done_rx) = mpsc::channel::<()>();

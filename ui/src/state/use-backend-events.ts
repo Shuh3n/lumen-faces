@@ -46,9 +46,9 @@ export function useBackendEvents(): void {
     });
 
     // A reload during a run: ask what is happening instead of assuming nothing is.
-    void Promise.all([api.runState(), api.currentJob()]).then(
-      ([runState, job]) => {
-        if (!disposed) dispatch({ type: "hydrate", runState, job });
+    void Promise.all([api.runState(), api.currentJob(), api.engineStatus()]).then(
+      ([runState, job, engine]) => {
+        if (!disposed) dispatch({ type: "hydrate", runState, job, engine });
       },
       () => {
         // Nothing to restore (no project yet): the store keeps its idle defaults.
