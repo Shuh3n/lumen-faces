@@ -175,3 +175,122 @@ pub enum JobKind {
     Process,
     Match,
 }
+
+// ------------------------------------------------------------------ review
+
+/// What the person decided about a face.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FaceDecision {
+    /// "This is that person" (also moves a face to someone else).
+    Confirm {
+        #[serde(rename = "personId")]
+        person_id: i64,
+    },
+    /// "Not this person / nobody on the list". Also removes a wrong photo from a gallery.
+    Reject,
+    /// "Decide later": the face goes to the end of the queue.
+    Skip,
+}
+
+/// A person Lumen suggests for a face.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CandidateDto {
+    pub person_id: i64,
+    pub name: String,
+    /// A face of that person to show next to the question; none yet when they have no photos.
+    pub reference_face_id: Option<i64>,
+}
+
+/// A face that waits for a person to look at it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewItemDto {
+    pub face_id: i64,
+    pub photo_id: i64,
+    /// Lumen found nobody it resembles (as opposed to "not sure").
+    pub unknown: bool,
+    /// Small or blurry: Lumen always asks about these.
+    pub low_quality: bool,
+    /// Best first, at most three.
+    pub candidates: Vec<CandidateDto>,
+}
+
+/// One page of the review queue.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewPageDto {
+    pub items: Vec<ReviewItemDto>,
+    /// Faces in the whole queue, not just this page.
+    pub total: usize,
+    /// How many answers can still be undone.
+    pub undo_depth: usize,
+}
+
+/// What an undo changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoResultDto {
+    /// Faces whose answer was taken back, the newest first.
+    pub faces: Vec<i64>,
+    pub undo_depth: usize,
+}
+
+/// A person of the project, for the people gallery.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonDto {
+    pub id: i64,
+    pub name: String,
+    pub group: Option<String>,
+    /// Photos where this person appears.
+    pub photo_count: usize,
+    /// A face to show as their picture; none until they appear in a photo.
+    pub representative_face_id: Option<i64>,
+}
+
+/// One photo in a person's gallery.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryItemDto {
+    pub face_id: i64,
+    pub photo_id: i64,
+    /// A person said so (as opposed to Lumen being confident).
+    pub confirmed: bool,
+}
+
+/// One page of a person's photos.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryPageDto {
+    pub items: Vec<GalleryItemDto>,
+    pub total: usize,
+}
+
+/// How demanding Lumen is when it recognizes a face. Higher is stricter. The UI only ever
+/// compares two of these ("stricter" / "more flexible"); it never shows the numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Strictness {
+    /// Needed to be sure.
+    pub high: f32,
+    /// Needed to be worth asking about.
+    pub low: f32,
+}
+
+/// What Lumen could learn from the answers given so far.
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibrationDto {
+    /// Answers given so far.
+    pub labels: usize,
+    /// How many more answers are needed before Lumen can suggest anything; 0 when enough.
+    pub more_needed: usize,
+    /// What Lumen uses now.
+    pub current: Strictness,
+    /// What it would use after learning from the answers; none when it cannot tell yet.
+    pub suggested: Option<Strictness>,
+    /// The person already adjusted it (so "restore" makes sense).
+    pub customized: bool,
+}

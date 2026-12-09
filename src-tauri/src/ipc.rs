@@ -6,12 +6,15 @@
 
 use std::path::Path;
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_specta::{Builder, ErrorHandlingMode, Event, collect_commands, collect_events};
 
 use crate::service::events::{
     EngineFallback, EngineReady, EnrollFinished, EnrollProgress, JobError, ProcessFinished,
     ProcessProgress, ProcessState, ScanFinished, ScanProgress,
+};
+use crate::service::types::{
+    CalibrationDto, FaceDecision, GalleryPageDto, PersonDto, ReviewPageDto, UndoResultDto,
 };
 use crate::service::{
     AppError, AppEvent, AppService, EngineInfo, EngineOptions, EventSink, JobKind, MatchSummary,
@@ -181,6 +184,103 @@ async fn run_match(service: State<'_, AppService>) -> Result<MatchSummary, AppEr
     blocking(&service, AppService::run_match).await
 }
 
+#[tauri::command]
+async fn review_queue(
+    service: State<'_, AppService>,
+    include_unknown: bool,
+    offset: usize,
+    limit: usize,
+) -> Result<ReviewPageDto, AppError> {
+    blocking(&service, move |s| {
+        s.review_queue(include_unknown, offset, limit)
+    })
+    .await
+}
+
+/// Returns how many answers can now be undone.
+#[tauri::command]
+async fn decide_face(
+    service: State<'_, AppService>,
+    face_id: i64,
+    decision: FaceDecision,
+) -> Result<usize, AppError> {
+    blocking(&service, move |s| s.decide_face(face_id, decision)).await
+}
+
+#[tauri::command]
+async fn undo_decisions(
+    service: State<'_, AppService>,
+    n: usize,
+) -> Result<UndoResultDto, AppError> {
+    blocking(&service, move |s| s.undo_decisions(n)).await
+}
+
+#[tauri::command]
+async fn people_list(service: State<'_, AppService>) -> Result<Vec<PersonDto>, AppError> {
+    blocking(&service, AppService::people_list).await
+}
+
+#[tauri::command]
+async fn person_gallery(
+    service: State<'_, AppService>,
+    person_id: i64,
+    offset: usize,
+    limit: usize,
+) -> Result<GalleryPageDto, AppError> {
+    blocking(&service, move |s| {
+        s.person_gallery(person_id, offset, limit)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn calibration_suggestion(
+    service: State<'_, AppService>,
+) -> Result<CalibrationDto, AppError> {
+    blocking(&service, AppService::calibration_suggestion).await
+}
+
+#[tauri::command]
+async fn apply_calibration(service: State<'_, AppService>) -> Result<MatchSummary, AppError> {
+    blocking(&service, AppService::apply_calibration).await
+}
+
+#[tauri::command]
+async fn reset_calibration(service: State<'_, AppService>) -> Result<MatchSummary, AppError> {
+    blocking(&service, AppService::reset_calibration).await
+}
+
+/// Answers a `lumen-thumb` request on a blocking thread: building a thumbnail decodes a photo.
+pub fn answer_thumbnail_request(
+    app: AppHandle,
+    path: String,
+    respond: impl FnOnce(tauri::http::Response<Vec<u8>>) + Send + 'static,
+) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let served = match app.try_state::<AppService>() {
+            Some(service) => service.serve_thumbnail(&path),
+            None => crate::service::thumbs::ThumbResponse::not_found(),
+        };
+        let response = tauri::http::Response::builder()
+            .status(served.status)
+            .header("Content-Type", served.content_type)
+            // Only found images may be reused; ids repeat from project to project, and a
+            // missing photo may come back when the drive is plugged in.
+            .header(
+                "Cache-Control",
+                if served.status == 200 {
+                    "private, max-age=31536000, immutable"
+                } else {
+                    "no-store"
+                },
+            )
+            .header("X-Content-Type-Options", "nosniff")
+            .body(served.body)
+            .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()));
+        respond(response);
+    });
+}
+
 /// Commands and events with their TypeScript types.
 pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
@@ -203,6 +303,14 @@ pub fn builder() -> Builder<tauri::Wry> {
             current_job,
             engine_status,
             run_match,
+            review_queue,
+            decide_face,
+            undo_decisions,
+            people_list,
+            person_gallery,
+            calibration_suggestion,
+            apply_calibration,
+            reset_calibration,
         ])
         .events(collect_events![
             ScanProgress,

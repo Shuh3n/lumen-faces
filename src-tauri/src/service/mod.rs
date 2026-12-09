@@ -12,11 +12,14 @@ mod jobs;
 pub mod models;
 pub mod progress;
 pub mod recent;
+mod review;
+pub mod thumbs;
 pub mod types;
 
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -27,7 +30,7 @@ use lumen_core::ids::RootId;
 use lumen_core::ports::ProjectStore;
 use lumen_core::processing::{RunControl, RunState};
 use lumen_core::rematch::rematch;
-use lumen_core::thresholds::provisional_policy;
+use lumen_core::review::effective_policy;
 use lumen_store::{LibraryRoot, Project};
 
 pub use awake::{KeepAwake, NoKeepAwake};
@@ -95,6 +98,10 @@ pub(crate) struct Inner {
     state: Mutex<State>,
     /// Signalled whenever the running job ends.
     idle: Condvar,
+    /// Photo of every face the UI has been shown, so a face thumbnail can be found.
+    faces: Mutex<HashMap<i64, i64>>,
+    /// Keeps a burst of thumbnail requests from decoding dozens of photos at once.
+    thumb_gate: thumbs::Gate,
 }
 
 /// The application service. Cheap to clone; every clone shares the same state.
@@ -132,6 +139,10 @@ fn root_info(root: LibraryRoot) -> RootInfo {
 impl Inner {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn faces(&self) -> MutexGuard<'_, HashMap<i64, i64>> {
+        self.faces.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn emit(&self, event: AppEvent) {
@@ -206,6 +217,8 @@ impl AppService {
                 recent,
                 state: Mutex::new(State::default()),
                 idle: Condvar::new(),
+                faces: Mutex::new(HashMap::new()),
+                thumb_gate: thumbs::Gate::new(),
             }),
         }
     }
@@ -235,6 +248,8 @@ impl AppService {
             .recent
             .touch(project.dir(), &project_name(project.dir()), now_secs());
         let summary = summarize(&project)?;
+        // Face ids of the previous project mean nothing here.
+        self.inner.faces().clear();
         self.inner.lock().project = Some(project);
         Ok(summary)
     }
@@ -254,6 +269,7 @@ impl AppService {
             return Err(AppError::busy());
         }
         let project = self.inner.lock().project.take();
+        self.inner.faces().clear();
         if let Some(project) = project
             && let Err(e) = project.store().backup_now()
         {
@@ -519,12 +535,18 @@ impl AppService {
         self.inner.run_state()
     }
 
-    /// Re-runs matching over the stored faces with the provisional thresholds.
+    /// Re-runs matching over the stored faces with the project's own strictness (or the
+    /// standard one until it was adjusted).
     pub fn run_match(&self) -> Result<MatchSummary, AppError> {
         let project = self.project()?;
         let _slot = self.inline_job(JobKind::Match)?;
+        self.rematch_now(&project)
+    }
+
+    /// Matching proper, for callers that already hold the job slot.
+    fn rematch_now(&self, project: &Project) -> Result<MatchSummary, AppError> {
         let store = project.store();
-        let policy = provisional_policy(store.active_model()?.as_deref());
+        let policy = effective_policy(store, store.active_model()?.as_deref())?;
         Ok(rematch(store, &policy)?.into())
     }
 }

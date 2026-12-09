@@ -6,7 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../com
 import { RadioGroup, RadioItem } from "../../components/ui/radio-group";
 import { setLanguage } from "../../i18n";
 import { type Language, LANGUAGES } from "../../i18n/language";
+import { useProjectSummary } from "../../state/queries";
 import { useSettingsStore } from "../../state/settings-store";
+import { CalibrationCard } from "../calibration/CalibrationCard";
 
 const ENGINES: readonly EnginePreference[] = ["auto", "dml", "cpu"];
 
@@ -15,6 +17,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const engine = useSettingsStore((s) => s.engine);
   const setEngine = useSettingsStore((s) => s.setEngine);
   const language: Language = i18n.language.startsWith("es") ? "es" : "en";
+  const projectOpen = Boolean(useProjectSummary().data);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -50,6 +53,8 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                 </RadioGroup>
                 <p className="text-muted">{t("settings.engineApplies")}</p>
               </fieldset>
+              {/* Only meaningful while a project is open: it learns from that project's answers. */}
+              {projectOpen && <CalibrationCard />}
             </CollapsibleContent>
           </Collapsible>
         </div>

@@ -5,6 +5,10 @@ import { api, ApiError, type ProjectSummary } from "../api";
 export const queryKeys = {
   summary: ["project-summary"] as const,
   recent: ["recent-projects"] as const,
+  review: ["review"] as const,
+  people: ["people"] as const,
+  gallery: (personId: number) => ["gallery", personId] as const,
+  calibration: ["calibration"] as const,
 };
 
 /** `null` means "no project is open". Any other failure is a real error. */

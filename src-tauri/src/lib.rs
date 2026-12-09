@@ -73,6 +73,18 @@ pub fn run() {
             focus_main_window(app);
         }))
         .plugin(tauri_plugin_dialog::init())
+        // `lumen-thumb`: face and photo thumbnails for <img> (see service::thumbs). On Windows
+        // the webview reaches it as http://lumen-thumb.localhost/<kind>/<id>.
+        .register_asynchronous_uri_scheme_protocol(
+            service::thumbs::SCHEME,
+            |ctx, request, responder| {
+                ipc::answer_thumbnail_request(
+                    ctx.app_handle().clone(),
+                    request.uri().path().to_owned(),
+                    move |response| responder.respond(response),
+                );
+            },
+        )
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app)?;

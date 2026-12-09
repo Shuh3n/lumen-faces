@@ -3,10 +3,14 @@
 //
 // The rest of the UI only ever imports `api` and `events` from here. In a plain browser
 // during development, `installBackend` swaps in the fake backend (see ../mock).
-import { type AppError, commands, events as realEvents } from "../bindings";
+import { convertFileSrc } from "@tauri-apps/api/core";
+
+import { type AppError, commands, events as realEvents, type FaceDecision } from "../bindings";
 
 export type {
   AppError,
+  CalibrationDto,
+  CandidateDto,
   Decisions,
   EngineFallback,
   EngineInfo,
@@ -16,21 +20,29 @@ export type {
   EnrolledPerson,
   EnrollFinished,
   EnrollProgress,
+  FaceDecision,
+  GalleryItemDto,
+  GalleryPageDto,
   JobError,
   JobKind,
   MatchSummary,
   PhotoCounts,
   PhotoFeedback,
+  PersonDto,
   PhotoResult,
   ProcessFinished,
   ProcessProgress,
   ProcessState,
   ProjectSummary,
   RecentProject,
+  ReviewItemDto,
+  ReviewPageDto,
   RootInfo,
   RunStateDto,
   ScanFinished,
   ScanProgress,
+  Strictness,
+  UndoResultDto,
 } from "../bindings";
 
 export class ApiError extends Error {
@@ -51,9 +63,23 @@ export async function unwrap<T>(call: Promise<Outcome<T>>): Promise<T> {
   throw new ApiError(outcome.error);
 }
 
+/**
+ * Part of every thumbnail address. Face and photo numbers repeat from one project to the next
+ * and the window may keep images between runs, so each opened project gets its own value.
+ */
+let thumbEpoch = Date.now().toString(36);
+
 const realApi = {
-  createProject: (dir: string) => unwrap(commands.createProject(dir)),
-  openProject: (dir: string) => unwrap(commands.openProject(dir)),
+  createProject: async (dir: string) => {
+    const summary = await unwrap(commands.createProject(dir));
+    thumbEpoch = Date.now().toString(36);
+    return summary;
+  },
+  openProject: async (dir: string) => {
+    const summary = await unwrap(commands.openProject(dir));
+    thumbEpoch = Date.now().toString(36);
+    return summary;
+  },
   closeProject: () => unwrap(commands.closeProject()),
   recentProjects: () => unwrap(commands.recentProjects()),
   projectSummary: () => unwrap(commands.projectSummary()),
@@ -71,15 +97,30 @@ const realApi = {
   currentJob: () => unwrap(commands.currentJob()),
   engineStatus: () => unwrap(commands.engineStatus()),
   runMatch: () => unwrap(commands.runMatch()),
+  reviewQueue: (includeUnknown: boolean, offset: number, limit: number) =>
+    unwrap(commands.reviewQueue(includeUnknown, offset, limit)),
+  /** Resolves with how many answers can now be undone. */
+  decideFace: (faceId: number, decision: FaceDecision) => unwrap(commands.decideFace(faceId, decision)),
+  undoDecisions: (n: number) => unwrap(commands.undoDecisions(n)),
+  peopleList: () => unwrap(commands.peopleList()),
+  personGallery: (personId: number, offset: number, limit: number) =>
+    unwrap(commands.personGallery(personId, offset, limit)),
+  calibrationSuggestion: () => unwrap(commands.calibrationSuggestion()),
+  applyCalibration: () => unwrap(commands.applyCalibration()),
+  resetCalibration: () => unwrap(commands.resetCalibration()),
 };
 
 export type Api = typeof realApi;
 /** The part of each generated event the UI uses. */
 export type Events = { [K in keyof typeof realEvents]: Pick<(typeof realEvents)[K], "listen"> };
 
+export type ThumbKind = "face" | "photo";
+
 export interface Backend {
   api: Api;
   events: Events;
+  /** Where a thumbnail lives; the real backend serves them through the `lumen-thumb` protocol. */
+  thumbUrl: (kind: ThumbKind, id: number) => string;
   /** Folder picker; `null` when the person cancels. */
   pickFolder: (title: string) => Promise<string | null>;
 }
@@ -97,6 +138,15 @@ function delegate<T extends object>(current: () => T): T {
 
 export const api: Api = delegate(() => override?.api ?? realApi);
 export const events: Events = delegate(() => override?.events ?? realEvents);
+
+/**
+ * Address of a face or photo thumbnail, for an `<img>`. A thumbnail that cannot be made (photo
+ * on an unplugged drive) answers 404, so the image fails to load: show a placeholder then.
+ */
+export function thumbUrl(kind: ThumbKind, id: number): string {
+  if (override) return override.thumbUrl(kind, id);
+  return `${convertFileSrc(`${kind}/${id}`, "lumen-thumb")}?e=${thumbEpoch}`;
+}
 
 /** Opens the system folder picker. Resolves with the chosen path, or `null` on cancel. */
 export async function pickFolder(title: string): Promise<string | null> {

@@ -25,6 +25,7 @@ pub mod code {
     pub const MODELS_MISSING: &str = "models_missing";
     pub const ENGINE_FAILED: &str = "engine_failed";
     pub const MODEL_MISMATCH: &str = "model_mismatch";
+    pub const NOT_ENOUGH_ANSWERS: &str = "not_enough_answers";
     pub const FILES: &str = "files";
     pub const DATABASE: &str = "database";
     pub const INTERNAL: &str = "internal";
@@ -116,6 +117,14 @@ impl AppError {
         Self::new(
             code::MODEL_MISMATCH,
             "This project was prepared with a different version of face recognition, so it cannot be mixed with this one.",
+        )
+    }
+
+    /// Calibration was asked for before enough faces were answered.
+    pub fn not_enough_answers() -> Self {
+        Self::new(
+            code::NOT_ENOUGH_ANSWERS,
+            "Lumen needs a few more of your answers before it can adjust itself. Keep checking faces and try again.",
         )
     }
 
@@ -217,6 +226,7 @@ mod tests {
             AppError::models_missing(),
             AppError::engine_failed(),
             AppError::model_mismatch(),
+            AppError::not_enough_answers(),
             AppError::files(),
             AppError::database(),
             AppError::internal(),

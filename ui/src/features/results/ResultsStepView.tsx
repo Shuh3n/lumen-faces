@@ -1,4 +1,4 @@
-import { CheckCircle2, HelpCircle, RefreshCw, SearchCheck } from "lucide-react";
+import { CheckCircle2, HelpCircle, RefreshCw, SearchCheck, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -22,6 +22,10 @@ export interface ResultsStepViewProps {
   error: UserError | null;
   onUpdate: () => void;
   onDismissError: () => void;
+  /** Opens the full-screen review of the faces Lumen is not sure about. */
+  onReview: () => void;
+  /** Opens the people gallery. */
+  onOpenPeople: () => void;
 }
 
 export function ResultsStepView({
@@ -34,6 +38,8 @@ export function ResultsStepView({
   error,
   onUpdate,
   onDismissError,
+  onReview,
+  onOpenPeople,
 }: ResultsStepViewProps) {
   const { t } = useTranslation();
   const canUpdate = photosReady && peopleCount > 0;
@@ -91,6 +97,35 @@ export function ResultsStepView({
         )
       )}
 
+      {results && peopleCount > 0 && (
+        <div className="space-y-2">
+          {results.review > 0 ? (
+            <>
+              <Button variant="primary" size="lg" onClick={onReview} disabled={matching}>
+                <SearchCheck aria-hidden />
+                {t("results.reviewCta", { count: results.review })}
+              </Button>
+              <p className="text-muted">{t("results.reviewCtaHint")}</p>
+              <div>
+                <Button onClick={onOpenPeople} disabled={matching}>
+                  <Users aria-hidden />
+                  {t("results.viewPeople")}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="font-semibold text-success-ink">{t("results.allChecked")}</p>
+              <Button variant="primary" size="lg" onClick={onOpenPeople} disabled={matching}>
+                <Users aria-hidden />
+                {t("results.viewPeople")}
+              </Button>
+              <p className="text-muted">{t("results.viewPeopleHint")}</p>
+            </>
+          )}
+        </div>
+      )}
+
       <div className="space-y-2">
         {/* Matching runs by itself after every search; this is only for after changing people. */}
         <Button variant="secondary" onClick={onUpdate} disabled={!canUpdate || matching || busy}>
@@ -100,8 +135,6 @@ export function ResultsStepView({
         <p className="text-muted">{t("results.updateHelp")}</p>
         {busy && <BusyNote job={busyJob} />}
       </div>
-
-      <p className="text-muted">{t("results.soon")}</p>
     </div>
   );
 }

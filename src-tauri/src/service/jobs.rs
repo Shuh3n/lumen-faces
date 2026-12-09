@@ -8,12 +8,14 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use lumen_core::enrollment::{EnrollmentImage, ImageFeedback, enroll_person};
+use lumen_core::enrollment::{
+    EnrollmentStore, FolderImage, ImageFeedback, ImageOutcome, enroll_folder_person,
+};
 use lumen_core::ports::FaceEngine;
 use lumen_core::processing::{RunConfig, RunControl, Runner};
 use lumen_engine::FastPhotoDecoder;
 use lumen_ingest::enrollment_folder::{EnrollmentLayout, list_images};
-use lumen_ingest::scan::{ScanError, ScanSummary, scan_root_observed};
+use lumen_ingest::scan::{ScanError, ScanSummary, hash_file, scan_root_observed};
 use lumen_store::{Project, SqliteStore};
 
 use super::Inner;
@@ -113,95 +115,114 @@ fn enroll_all(
     store: &SqliteStore,
     layout: EnrollmentLayout,
 ) -> Result<Vec<EnrolledPerson>, AppError> {
-    let known: Vec<String> = store
-        .people()?
-        .into_iter()
-        .map(|p| p.name.to_lowercase())
-        .collect();
-    let total = layout
-        .people
-        .iter()
-        .filter(|(p, _)| !known.contains(&p.name.to_lowercase()))
-        .count();
-
+    let total = layout.people.len();
     let mut engine: Option<Box<dyn FaceEngine>> = None;
     let decoder = FastPhotoDecoder::new(|_| None);
-    let mut results = Vec::with_capacity(layout.people.len());
-    let mut done = 0usize;
+    let mut results = Vec::with_capacity(total);
 
-    for (person, dir) in &layout.people {
-        if known.contains(&person.name.to_lowercase()) {
-            results.push(EnrolledPerson {
-                name: person.name.clone(),
-                accepted: 0,
-                outcome: EnrollOutcome::AlreadyEnrolled,
-                feedback: vec![],
-            });
-            continue;
-        }
+    for (done, (person, dir)) in layout.people.iter().enumerate() {
         inner.emit(AppEvent::EnrollProgress(EnrollProgress {
             person: person.name.clone(),
             done,
             total,
         }));
 
-        // The models are loaded once, when the first new person needs them.
-        let engine = match &mut engine {
-            Some(e) => e,
-            slot => {
-                let BuiltEngine { engine: built, .. } =
-                    inner.deps.engines.build(&EngineOptions::default())?;
-                match store.active_model()? {
-                    Some(active) if active != built.model_id() => {
-                        return Err(AppError::model_mismatch());
-                    }
-                    Some(_) => {}
-                    None => store.set_active_model(built.model_id())?,
-                }
-                slot.insert(built)
-            }
-        };
-
+        // Choosing the folder again adds only the photos that were not used before: those
+        // are recognized by their content, and never decoded again.
+        let existing = store.find_person_for_folder(&person.id, &person.name)?;
         let mut images = Vec::new();
         let mut feedback = Vec::new();
         for path in list_images(dir)? {
             let file = file_name(&path);
+            let Ok(key) = hash_file(&path) else {
+                feedback.push(unreadable(file));
+                continue;
+            };
+            if let Some(known) = existing
+                && store.has_enrollment_sample(known, &key)?
+            {
+                continue;
+            }
             match decoder.decode_path(&path) {
-                Ok(image) => images.push(EnrollmentImage {
+                Ok(image) => images.push(FolderImage {
                     source: format!("{}/{file}", person.id),
+                    content_key: key,
                     image,
                 }),
-                Err(_) => feedback.push(PhotoFeedback {
-                    file,
-                    result: PhotoResult::Unreadable,
-                    faces: None,
-                }),
+                Err(_) => feedback.push(unreadable(file)),
             }
         }
-        let report = enroll_person(store, &mut **engine, &person.name, None, &images)?;
-        for (image, fb) in images.iter().zip(&report.feedback) {
-            let file = image.source.rsplit('/').next().unwrap_or(&image.source);
-            feedback.push(photo_feedback(file.to_owned(), *fb));
-        }
+
+        let (accepted, outcome) = if images.is_empty() {
+            let outcome = if existing.is_some() {
+                EnrollOutcome::AlreadyEnrolled
+            } else {
+                EnrollOutcome::NoUsablePhoto
+            };
+            (0, outcome)
+        } else {
+            // The models are loaded once, when the first person with new photos needs them.
+            let engine = match &mut engine {
+                Some(e) => e,
+                slot => slot.insert(load_engine(inner, store)?),
+            };
+            let report = enroll_folder_person(
+                store,
+                &mut **engine,
+                &person.id,
+                &person.name,
+                None,
+                &images,
+            )?;
+            for (image, outcome) in images.iter().zip(&report.outcomes) {
+                if let ImageOutcome::Analyzed(fb) = outcome {
+                    let file = image.source.rsplit('/').next().unwrap_or(&image.source);
+                    feedback.push(photo_feedback(file.to_owned(), *fb));
+                }
+            }
+            let accepted = report.accepted();
+            let outcome = if report.created || accepted > 0 {
+                EnrollOutcome::Enrolled
+            } else if report.person.is_some() {
+                EnrollOutcome::AlreadyEnrolled
+            } else {
+                EnrollOutcome::NoUsablePhoto
+            };
+            (accepted, outcome)
+        };
         feedback.sort_by(|a, b| a.file.cmp(&b.file));
         results.push(EnrolledPerson {
             name: person.name.clone(),
-            accepted: report.accepted(),
-            outcome: if report.person.is_some() {
-                EnrollOutcome::Enrolled
-            } else {
-                EnrollOutcome::NoUsablePhoto
-            },
+            accepted,
+            outcome,
             feedback,
         });
-        done += 1;
         inner.emit(AppEvent::EnrollProgress(EnrollProgress {
             person: person.name.clone(),
-            done,
+            done: done + 1,
             total,
         }));
     }
     Ok(results)
+}
+
+fn unreadable(file: String) -> PhotoFeedback {
+    PhotoFeedback {
+        file,
+        result: PhotoResult::Unreadable,
+        faces: None,
+    }
+}
+
+/// Builds the engine and checks it belongs to the project's recognition model.
+fn load_engine(inner: &Arc<Inner>, store: &SqliteStore) -> Result<Box<dyn FaceEngine>, AppError> {
+    let BuiltEngine { engine, .. } = inner.deps.engines.build(&EngineOptions::default())?;
+    match store.active_model()? {
+        Some(active) if active != engine.model_id() => return Err(AppError::model_mismatch()),
+        Some(_) => {}
+        None => store.set_active_model(engine.model_id())?,
+    }
+    Ok(engine)
 }
 
 // ----------------------------------------------------------------- process

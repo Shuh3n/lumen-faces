@@ -24,6 +24,15 @@ export const commands = {
 	currentJob: (options?: InvokeOptions) => typedError<JobKind | null, AppError>(__TAURI_INVOKE("current_job", undefined, options)),
 	engineStatus: (options?: InvokeOptions) => typedError<EngineInfo | null, AppError>(__TAURI_INVOKE("engine_status", undefined, options)),
 	runMatch: (options?: InvokeOptions) => typedError<MatchSummary, AppError>(__TAURI_INVOKE("run_match", undefined, options)),
+	reviewQueue: (includeUnknown: boolean, offset: number, limit: number, options?: InvokeOptions) => typedError<ReviewPageDto, AppError>(__TAURI_INVOKE("review_queue", { includeUnknown, offset, limit }, options)),
+	/** Returns how many answers can now be undone. */
+	decideFace: (faceId: number, decision: FaceDecision, options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("decide_face", { faceId, decision }, options)),
+	undoDecisions: (n: number, options?: InvokeOptions) => typedError<UndoResultDto, AppError>(__TAURI_INVOKE("undo_decisions", { n }, options)),
+	peopleList: (options?: InvokeOptions) => typedError<PersonDto[], AppError>(__TAURI_INVOKE("people_list", undefined, options)),
+	personGallery: (personId: number, offset: number, limit: number, options?: InvokeOptions) => typedError<GalleryPageDto, AppError>(__TAURI_INVOKE("person_gallery", { personId, offset, limit }, options)),
+	calibrationSuggestion: (options?: InvokeOptions) => typedError<CalibrationDto, AppError>(__TAURI_INVOKE("calibration_suggestion", undefined, options)),
+	applyCalibration: (options?: InvokeOptions) => typedError<MatchSummary, AppError>(__TAURI_INVOKE("apply_calibration", undefined, options)),
+	resetCalibration: (options?: InvokeOptions) => typedError<MatchSummary, AppError>(__TAURI_INVOKE("reset_calibration", undefined, options)),
 };
 
 /** Events */
@@ -83,6 +92,28 @@ export type AppError = {
 	code: string,
 	/**  One plain sentence, no jargon, safe to show as is. */
 	message: string,
+};
+
+/**  What Lumen could learn from the answers given so far. */
+export type CalibrationDto = {
+	/**  Answers given so far. */
+	labels: number,
+	/**  How many more answers are needed before Lumen can suggest anything; 0 when enough. */
+	moreNeeded: number,
+	/**  What Lumen uses now. */
+	current: Strictness,
+	/**  What it would use after learning from the answers; none when it cannot tell yet. */
+	suggested?: Strictness | null,
+	/**  The person already adjusted it (so "restore" makes sense). */
+	customized: boolean,
+};
+
+/**  A person Lumen suggests for a face. */
+export type CandidateDto = {
+	personId: number,
+	name: string,
+	/**  A face of that person to show next to the question; none yet when they have no photos. */
+	referenceFaceId?: number | null,
 };
 
 /**  Faces per kind of decision. */
@@ -159,6 +190,29 @@ export type EnrolledPerson = {
 	feedback: PhotoFeedback[],
 };
 
+/**  What the person decided about a face. */
+export type FaceDecision = 
+/**  "This is that person" (also moves a face to someone else). */
+{ kind: "confirm"; personId: number } | 
+/**  "Not this person / nobody on the list". Also removes a wrong photo from a gallery. */
+{ kind: "reject" } | 
+/**  "Decide later": the face goes to the end of the queue. */
+{ kind: "skip" };
+
+/**  One photo in a person's gallery. */
+export type GalleryItemDto = {
+	faceId: number,
+	photoId: number,
+	/**  A person said so (as opposed to Lumen being confident). */
+	confirmed: boolean,
+};
+
+/**  One page of a person's photos. */
+export type GalleryPageDto = {
+	items: GalleryItemDto[],
+	total: number,
+};
+
 /**  `job-error`: a background job could not run or had to give up. */
 export type JobError = {
 	job: JobKind,
@@ -173,6 +227,17 @@ export type MatchSummary = {
 	auto: number,
 	review: number,
 	unknown: number,
+};
+
+/**  A person of the project, for the people gallery. */
+export type PersonDto = {
+	id: number,
+	name: string,
+	group?: string | null,
+	/**  Photos where this person appears. */
+	photoCount: number,
+	/**  A face to show as their picture; none until they appear in a photo. */
+	representativeFaceId?: number | null,
 };
 
 /**  Photos per status. */
@@ -251,6 +316,27 @@ export type RecognizerChoice =
 /**  SFace. */
 "sface";
 
+/**  A face that waits for a person to look at it. */
+export type ReviewItemDto = {
+	faceId: number,
+	photoId: number,
+	/**  Lumen found nobody it resembles (as opposed to "not sure"). */
+	unknown: boolean,
+	/**  Small or blurry: Lumen always asks about these. */
+	lowQuality: boolean,
+	/**  Best first, at most three. */
+	candidates: CandidateDto[],
+};
+
+/**  One page of the review queue. */
+export type ReviewPageDto = {
+	items: ReviewItemDto[],
+	/**  Faces in the whole queue, not just this page. */
+	total: number,
+	/**  How many answers can still be undone. */
+	undoDepth: number,
+};
+
 /**  A photo folder of the project. */
 export type RootInfo = {
 	id: number,
@@ -284,6 +370,24 @@ export type ScanProgress = {
 	found: number,
 	/**  Files fingerprinted so far. */
 	hashed: number,
+};
+
+/**
+ *  How demanding Lumen is when it recognizes a face. Higher is stricter. The UI only ever
+ *  compares two of these ("stricter" / "more flexible"); it never shows the numbers.
+ */
+export type Strictness = {
+	/**  Needed to be sure. */
+	high: number | null,
+	/**  Needed to be worth asking about. */
+	low: number | null,
+};
+
+/**  What an undo changed. */
+export type UndoResultDto = {
+	/**  Faces whose answer was taken back, the newest first. */
+	faces: number[],
+	undoDepth: number,
 };
 
 /* Tauri Specta runtime */

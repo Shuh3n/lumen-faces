@@ -20,7 +20,7 @@ const summary: ProjectSummary = {
 function renderHome(value: ProjectSummary = summary) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
-      <ProjectHome summary={value} onOpenSettings={() => {}} />
+      <ProjectHome summary={value} onOpenSettings={() => {}} onOpenReview={() => {}} onOpenPeople={() => {}} />
     </QueryClientProvider>,
   );
 }

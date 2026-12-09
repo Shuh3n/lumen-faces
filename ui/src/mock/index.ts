@@ -24,6 +24,7 @@ import {
   type RunStateDto,
   type ScanFinished,
 } from "../api";
+import { createMockReview } from "./review";
 
 const TOTAL_PHOTOS = 600;
 const TICK_MS = 100;
@@ -76,6 +77,13 @@ const events: Events = {
 // ------------------------------------------------------------------- state
 
 const flags = new Set(new URLSearchParams(globalThis.location?.search ?? "").get("mock")?.split(",") ?? []);
+
+const review = createMockReview({
+  decisions: () => state.decisions,
+  setDecisions: (next) => {
+    state.decisions = next;
+  },
+});
 
 const noCounts: PhotoCounts = { pending: 0, processing: 0, done: 0, failed: 0, missing: 0, unsupported: 0, total: 0 };
 const noDecisions: Decisions = { auto: 0, review: 0, unknown: 0, manual: 0, rejected: 0 };
@@ -171,13 +179,14 @@ function resetProject(dir: string, finished: boolean) {
     state.people = 12;
     state.roots = [{ id: 1, path: "D:\\Photos\\Camp 2026", label: "Camp 2026", available: true }];
     state.counts = { pending: 0, processing: 0, done: 594, failed: 3, missing: 2, unsupported: 1, total: 600 };
-    state.decisions = { auto: 1412, review: 163, unknown: 91, manual: 0, rejected: 0 };
+    state.decisions = { auto: 1412, review: 63, unknown: 91, manual: 0, rejected: 0 };
   } else {
     state.people = 0;
     state.roots = [];
     state.counts = noCounts;
     state.decisions = noDecisions;
   }
+  review.reset({ people: state.people, review: state.decisions.review });
   recent = [
     { dir, name: state.name, lastOpened: Math.floor(Date.now() / 1000), exists: true },
     ...recent.filter((project) => project.dir !== dir),
@@ -298,6 +307,7 @@ function startTicking() {
 // --------------------------------------------------------------------- api
 
 const mockApi: Api = {
+  ...review.api,
   async createProject(dir) {
     await wait(500);
     resetProject(dir, false);
@@ -427,6 +437,7 @@ const mockApi: Api = {
     if (flags.has("match-error")) fail("database", "Lumen could not save the results. Please try again.");
     if (state.people === 0) fail("no_people_folders", "Add the people first, so Lumen has someone to look for.");
     state.decisions = { auto: 412, review: 63, unknown: 41, manual: 0, rejected: 0 };
+    review.reset({ people: state.people, review: 63 });
     return { auto: 412, review: 63, unknown: 41 };
   },
 };
@@ -442,6 +453,7 @@ const FOLDERS = [
 const backend: Backend = {
   api: mockApi,
   events,
+  thumbUrl: review.thumbUrl,
   pickFolder: async () => {
     await wait(250);
     return FOLDERS[pickerCalls++ % FOLDERS.length] ?? null;

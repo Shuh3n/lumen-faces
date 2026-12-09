@@ -79,4 +79,15 @@ describe("copy rules", () => {
       expect(text).not.toMatch(/ordenador|[Pp]ulsa|No se pierde nada/);
     }
   });
+
+  it("keeps technical words out of the review, gallery and calibration copy", () => {
+    for (const tree of [en, es]) {
+      const t = tree as Record<string, unknown>;
+      for (const section of [t.review, t.peopleGallery, t.calibration]) {
+        for (const text of all(section)) {
+          expect(text).not.toMatch(/threshold|embedding|score|umbral|puntuaci[oó]n|similarity|similitud/i);
+        }
+      }
+    }
+  });
 });

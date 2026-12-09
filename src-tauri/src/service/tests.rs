@@ -20,6 +20,8 @@ use super::events::{
 };
 use super::*;
 
+mod review;
+
 // ------------------------------------------------------------------ helpers
 
 #[derive(Default)]
@@ -983,7 +985,7 @@ fn enrolling_a_folder_reports_progress_and_per_photo_feedback() {
 }
 
 #[test]
-fn enrolling_again_skips_people_who_are_already_in() {
+fn enrolling_again_adds_nothing_for_people_who_are_already_in() {
     let h = plain();
     h.service
         .create_project(&h.project_dir("p"))
@@ -1007,7 +1009,15 @@ fn enrolling_again_skips_people_who_are_already_in() {
     for person in &second.people {
         if enrolled.contains(&person.name) {
             assert_eq!(person.outcome, EnrollOutcome::AlreadyEnrolled);
-            assert!(person.feedback.is_empty());
+            // Photos used before are not looked at again. Photos that had no usable face
+            // are, since nothing was kept about them: they are listed again as before.
+            assert_eq!(person.accepted, 0);
+            assert!(
+                person
+                    .feedback
+                    .iter()
+                    .all(|f| f.result != PhotoResult::Accepted)
+            );
         }
     }
 }

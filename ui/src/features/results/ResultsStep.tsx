@@ -5,7 +5,14 @@ import { useJobStore } from "../../state/job-store";
 import { runMatch } from "./run-match";
 import { ResultsStepView } from "./ResultsStepView";
 
-export function ResultsStep({ summary, photosReady }: { summary: ProjectSummary; photosReady: boolean }) {
+interface ResultsStepProps {
+  summary: ProjectSummary;
+  photosReady: boolean;
+  onReview: () => void;
+  onOpenPeople: () => void;
+}
+
+export function ResultsStep({ summary, photosReady, onReview, onOpenPeople }: ResultsStepProps) {
   const client = useQueryClient();
   const job = useJobStore();
   const { auto, review, unknown, manual } = summary.decisions;
@@ -22,6 +29,8 @@ export function ResultsStep({ summary, photosReady }: { summary: ProjectSummary;
       error={job.error?.job === "match" ? job.error.error : null}
       onUpdate={() => void runMatch(client)}
       onDismissError={() => job.dispatch({ type: "dismiss-error" })}
+      onReview={onReview}
+      onOpenPeople={onOpenPeople}
     />
   );
 }

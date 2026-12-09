@@ -19,9 +19,13 @@ import { deriveSteps, type StepId, STEP_ORDER, type StepStatus, stepIsWorking } 
 interface ProjectHomeProps {
   summary: ProjectSummary;
   onOpenSettings: () => void;
+  /** Opens the full-screen review of doubtful faces. */
+  onOpenReview: () => void;
+  /** Opens the people gallery. */
+  onOpenPeople: () => void;
 }
 
-export function ProjectHome({ summary, onOpenSettings }: ProjectHomeProps) {
+export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeople }: ProjectHomeProps) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const activeJob = useJobStore((s) => s.activeJob);
@@ -130,7 +134,14 @@ export function ProjectHome({ summary, onOpenSettings }: ProjectHomeProps) {
             {id === "photos" && (
               <PhotosStep summary={summary} onGoToPeople={() => goTo("people")} onNext={() => goTo("results")} />
             )}
-            {id === "results" && <ResultsStep summary={summary} photosReady={steps.photos === "done"} />}
+            {id === "results" && (
+              <ResultsStep
+                summary={summary}
+                photosReady={steps.photos === "done"}
+                onReview={onOpenReview}
+                onOpenPeople={onOpenPeople}
+              />
+            )}
           </StepCard>
         ))}
       </main>

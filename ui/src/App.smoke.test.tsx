@@ -28,7 +28,7 @@ describe("App with the mock backend", () => {
     // Step 3 is the current one for a finished project: its numbers are visible.
     expect(await screen.findByText("Who appears in which photos", {}, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getByText("Recognized")).toBeInTheDocument();
-    expect(screen.getByText(/Soon you will be able to check each doubtful face/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check 63 faces" })).toBeInTheDocument();
     // Some faces still need a look, so the last step is open, not "Done".
     expect(screen.getByRole("button", { name: /Results.*To check/ })).toBeInTheDocument();
 
