@@ -1,0 +1,920 @@
+//! `SqliteStore`: the SQLite adapter for the `ProjectStore` port, plus the
+//! inherent operations the CLI needs (roots, scanning, decisions, backups).
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use lumen_core::content_key::ContentKey;
+use lumen_core::face::{AnalyzedFace, BoundingBox, Detection, Embedding, FaceQuality};
+use lumen_core::ids::{FaceId, PersonId, PhotoId, RootId};
+use lumen_core::matching::{Gallery, MatchDecision};
+use lumen_core::photo::{Photo, PhotoEvent, PhotoStatus, transition};
+use lumen_core::ports::{ProjectStore, StatusCounts, StoreError};
+use rusqlite::types::Type;
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
+
+use crate::codec::{
+    blob_to_f32s, blob_to_landmarks, f32s_to_blob, landmarks_to_blob, parse_quality, parse_status,
+    quality_str, status_str,
+};
+use crate::error::{backend, db};
+use crate::{backup, queries as q, schema};
+
+// ------------------------------------------------------------ public types
+
+/// How a decision was made; mirrors `assignments.source`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssignmentSource {
+    /// Confident automatic match.
+    Auto,
+    /// Waiting for a human (candidates stored).
+    Review,
+    /// No plausible match.
+    Unknown,
+    /// A human picked the person.
+    Manual,
+    /// A human said "none of the above / not this person".
+    Rejected,
+}
+
+impl AssignmentSource {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Review => "review",
+            Self::Unknown => "unknown",
+            Self::Manual => "manual",
+            Self::Rejected => "rejected",
+        }
+    }
+
+    fn parse(s: &str) -> Result<Self, StoreError> {
+        Ok(match s {
+            "auto" => Self::Auto,
+            "review" => Self::Review,
+            "unknown" => Self::Unknown,
+            "manual" => Self::Manual,
+            "rejected" => Self::Rejected,
+            other => return Err(backend(format!("unknown assignment source {other:?}"))),
+        })
+    }
+
+    /// Human decisions are never overwritten by automatic matching.
+    fn is_human(self) -> bool {
+        matches!(self, Self::Manual | Self::Rejected)
+    }
+}
+
+/// Current decision of a face.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Assignment {
+    /// How it was decided.
+    pub source: AssignmentSource,
+    /// The person, for `Auto` and `Manual`.
+    pub person: Option<PersonId>,
+    /// Best score at decision time, if any.
+    pub score: Option<f32>,
+}
+
+/// One row of `assignment_history` (enables undo).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HistoryEntry {
+    /// Row id; later entries have larger ids.
+    pub id: i64,
+    /// Decision before the change; `None` for the first decision.
+    pub old: Option<(AssignmentSource, Option<PersonId>)>,
+    /// Decision after the change.
+    pub new: (AssignmentSource, Option<PersonId>),
+    /// Unix seconds.
+    pub at: i64,
+}
+
+/// What a scan found for one file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanOutcome {
+    /// New photo, queued as `Pending`.
+    Inserted,
+    /// Known photo at the same place.
+    Unchanged,
+    /// Known photo at a new path or root; location updated.
+    Moved,
+    /// A `Missing` photo found again; back to `Pending`.
+    Reappeared,
+}
+
+/// A library root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibraryRoot {
+    /// Row id.
+    pub id: RootId,
+    /// Current folder.
+    pub path: PathBuf,
+    /// Display label.
+    pub label: String,
+}
+
+/// A known person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Person {
+    /// Row id.
+    pub id: PersonId,
+    /// Display name.
+    pub name: String,
+    /// Optional group (cabin, team, ...).
+    pub group: Option<String>,
+}
+
+/// A persisted face.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FaceRecord {
+    /// Row id.
+    pub id: FaceId,
+    /// Owning photo.
+    pub photo_id: PhotoId,
+    /// Detection, embedding and quality.
+    pub face: AnalyzedFace,
+    /// Model that produced it.
+    pub model_id: String,
+}
+
+// ---------------------------------------------------------------- helpers
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// Lets domain-level decode failures travel through rusqlite row closures.
+fn conv(e: &StoreError) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(
+        0,
+        Type::Text,
+        Box::new(std::io::Error::other(e.to_string())),
+    )
+}
+
+fn photo_from_row(row: &Row<'_>) -> rusqlite::Result<Photo> {
+    let key: Vec<u8> = row.get(1)?;
+    let key: [u8; 32] = key
+        .try_into()
+        .map_err(|_| conv(&backend("content_key is not 32 bytes")))?;
+    let status: String = row.get(4)?;
+    Ok(Photo {
+        id: PhotoId(row.get(0)?),
+        content_key: ContentKey::from_bytes(key),
+        root_id: RootId(row.get(2)?),
+        rel_path: row.get(3)?,
+        status: parse_status(&status).map_err(|e| conv(&e))?,
+        attempts: row.get(5)?,
+        last_error: row.get(6)?,
+    })
+}
+
+fn read_state(conn: &Connection, id: PhotoId) -> Result<(PhotoStatus, u32), StoreError> {
+    let row: Option<(String, u32)> = conn
+        .query_row(q::PHOTO_STATE, [id.0], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .map_err(db("read photo state"))?;
+    let (status, attempts) = row.ok_or(StoreError::PhotoNotFound(id))?;
+    Ok((parse_status(&status)?, attempts))
+}
+
+/// Applies `event` through the core state machine and persists the result.
+fn apply_event(
+    conn: &Connection,
+    id: PhotoId,
+    event: PhotoEvent,
+    error: Option<&str>,
+) -> Result<(), StoreError> {
+    let (status, attempts) = read_state(conn, id)?;
+    let (next, attempts) = transition(status, attempts, event)?;
+    conn.execute(
+        q::PHOTO_SET_STATUS,
+        params![id.0, status_str(next), attempts, error, now()],
+    )
+    .map_err(db("update photo status"))?;
+    Ok(())
+}
+
+fn active_model_of(conn: &Connection) -> Result<Option<String>, StoreError> {
+    conn.query_row(q::META_GET, [q::ACTIVE_MODEL_KEY], |r| r.get(0))
+        .optional()
+        .map_err(db("read active model"))
+}
+
+/// The first model to appear becomes active, and untagged enrollment samples
+/// (made before any model was known) are attributed to it.
+fn adopt_model_if_unset(conn: &Connection, model_id: &str) -> Result<(), StoreError> {
+    let inserted = conn
+        .execute(q::META_INSERT_IF_ABSENT, [q::ACTIVE_MODEL_KEY, model_id])
+        .map_err(db("adopt active model"))?;
+    if inserted > 0 {
+        conn.execute(q::SAMPLES_ADOPT_UNTAGGED, [model_id])
+            .map_err(db("tag enrollment samples"))?;
+    }
+    Ok(())
+}
+
+fn embedding_from_blob(blob: &[u8]) -> Result<Embedding, StoreError> {
+    Embedding::from_normalized(blob_to_f32s(blob)?)
+        .map_err(|e| backend(format!("corrupt embedding: {e}")))
+}
+
+fn limit(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+type Encoded = (
+    AssignmentSource,
+    Option<PersonId>,
+    Option<f32>,
+    Vec<(PersonId, f32)>,
+);
+
+fn encode(decision: &MatchDecision) -> Encoded {
+    match decision {
+        MatchDecision::Auto { person, score } => {
+            (AssignmentSource::Auto, Some(*person), Some(*score), vec![])
+        }
+        MatchDecision::Review { candidates } => (
+            AssignmentSource::Review,
+            None,
+            candidates.first().map(|c| c.1),
+            candidates.clone(),
+        ),
+        MatchDecision::Unknown { best } => (
+            AssignmentSource::Unknown,
+            None,
+            best.map(|b| b.1),
+            best.iter().copied().collect(),
+        ),
+    }
+}
+
+fn current_assignment(conn: &Connection, face: FaceId) -> Result<Option<Assignment>, StoreError> {
+    let row: Option<(String, Option<i64>, Option<f64>)> = conn
+        .query_row(q::ASSIGNMENT_GET, [face.0], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .optional()
+        .map_err(db("read assignment"))?;
+    row.map(|(source, person, score)| {
+        Ok(Assignment {
+            source: AssignmentSource::parse(&source)?,
+            person: person.map(PersonId),
+            score: score.map(|s| s as f32),
+        })
+    })
+    .transpose()
+}
+
+/// Writes one assignment plus its candidates, and a history row when the
+/// effective decision (source, person) changed.
+fn write_assignment(
+    conn: &Connection,
+    face: FaceId,
+    (source, person, score, candidates): Encoded,
+) -> Result<(), StoreError> {
+    let old = current_assignment(conn, face)?;
+    let at = now();
+    conn.execute(
+        q::ASSIGNMENT_UPSERT,
+        params![
+            face.0,
+            person.map(|p| p.0),
+            score.map(f64::from),
+            source.as_str(),
+            at
+        ],
+    )
+    .map_err(db("write assignment"))?;
+    conn.execute(q::CANDIDATES_CLEAR, [face.0])
+        .map_err(db("clear candidates"))?;
+    for (rank, (candidate, score)) in candidates.iter().enumerate() {
+        conn.execute(
+            q::CANDIDATE_INSERT,
+            params![face.0, limit(rank), candidate.0, f64::from(*score)],
+        )
+        .map_err(db("write candidate"))?;
+    }
+    let changed = old.is_none_or(|o| (o.source, o.person) != (source, person));
+    if changed {
+        conn.execute(
+            q::HISTORY_INSERT,
+            params![
+                face.0,
+                old.map(|o| o.source.as_str()),
+                old.and_then(|o| o.person).map(|p| p.0),
+                source.as_str(),
+                person.map(|p| p.0),
+                at
+            ],
+        )
+        .map_err(db("write history"))?;
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ store
+
+/// SQLite-backed project store. `Send + Sync`: the connection sits behind a
+/// mutex, which also serializes the runner's feeder and writer threads.
+#[derive(Debug)]
+pub struct SqliteStore {
+    conn: Mutex<Connection>,
+    backups_dir: PathBuf,
+}
+
+impl SqliteStore {
+    /// Opens (creating if needed) the database at `db_path`: pragmas,
+    /// integrity check, then migrations (backing up an existing database
+    /// into `backups_dir` first).
+    pub fn open(db_path: &Path, backups_dir: &Path) -> Result<Self, StoreError> {
+        let mut conn = schema::open_connection(db_path)?;
+        schema::migrate(&mut conn, schema::MIGRATIONS, backups_dir)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+            backups_dir: backups_dir.to_owned(),
+        })
+    }
+
+    fn conn(&self) -> Result<MutexGuard<'_, Connection>, StoreError> {
+        self.conn
+            .lock()
+            .map_err(|_| backend("database mutex poisoned"))
+    }
+
+    /// Runs `f` on the connection (reads).
+    fn read<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let conn = self.conn()?;
+        f(&conn)
+    }
+
+    /// Runs `f` inside one `IMMEDIATE` transaction; commits on `Ok`, rolls
+    /// back on `Err`.
+    fn write<T>(
+        &self,
+        f: impl FnOnce(&Transaction<'_>) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let mut conn = self.conn()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db("begin transaction"))?;
+        let out = f(&tx)?;
+        tx.commit().map_err(db("commit transaction"))?;
+        Ok(out)
+    }
+
+    // ---- model
+
+    /// The model whose faces and samples matching uses, if one is set.
+    pub fn active_model(&self) -> Result<Option<String>, StoreError> {
+        self.read(active_model_of)
+    }
+
+    /// Sets the active model. Faces and samples of other models stay stored
+    /// but are invisible to matching until re-embedded.
+    pub fn set_active_model(&self, model_id: &str) -> Result<(), StoreError> {
+        self.write(|tx| {
+            let previous = active_model_of(tx)?;
+            tx.execute(q::META_SET, [q::ACTIVE_MODEL_KEY, model_id])
+                .map_err(db("set active model"))?;
+            if previous.is_none() {
+                tx.execute(q::SAMPLES_ADOPT_UNTAGGED, [model_id])
+                    .map_err(db("tag enrollment samples"))?;
+            }
+            Ok(())
+        })
+    }
+
+    // ---- roots
+
+    /// Registers a library root.
+    pub fn add_root(&self, path: &Path, label: &str) -> Result<RootId, StoreError> {
+        self.write(|tx| {
+            tx.execute(q::ROOT_INSERT, params![path.to_string_lossy(), label])
+                .map_err(db("add root"))?;
+            Ok(RootId(tx.last_insert_rowid()))
+        })
+    }
+
+    /// All roots, by id.
+    pub fn roots(&self) -> Result<Vec<LibraryRoot>, StoreError> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare(q::ROOTS_ALL).map_err(db("list roots"))?;
+            stmt.query_map([], |r| {
+                Ok(LibraryRoot {
+                    id: RootId(r.get(0)?),
+                    path: PathBuf::from(r.get::<_, String>(1)?),
+                    label: r.get(2)?,
+                })
+            })
+            .map_err(db("list roots"))?
+            .collect::<Result<_, _>>()
+            .map_err(db("read roots"))
+        })
+    }
+
+    /// Points a root at a new folder (drive letter changed, folder moved).
+    pub fn remap_root(&self, id: RootId, new_path: &Path) -> Result<(), StoreError> {
+        self.write(|tx| {
+            let n = tx
+                .execute(q::ROOT_REMAP, params![id.0, new_path.to_string_lossy()])
+                .map_err(db("remap root"))?;
+            if n == 0 {
+                return Err(backend(format!("root {id} not found")));
+            }
+            Ok(())
+        })
+    }
+
+    /// The folder of a root.
+    pub fn root_path(&self, id: RootId) -> Result<PathBuf, StoreError> {
+        self.read(|conn| {
+            conn.query_row(q::ROOT_PATH, [id.0], |r| r.get::<_, String>(0))
+                .optional()
+                .map_err(db("read root path"))?
+                .map(PathBuf::from)
+                .ok_or_else(|| backend(format!("root {id} not found")))
+        })
+    }
+
+    // ---- scanning
+
+    /// Registers a scanned file. Identity is the content key, so a renamed
+    /// or moved file is recognized, and a `Missing` photo that shows up again
+    /// goes back to `Pending`.
+    pub fn upsert_scanned_photo(
+        &self,
+        root: RootId,
+        rel_path: &str,
+        key: ContentKey,
+    ) -> Result<ScanOutcome, StoreError> {
+        self.write(|tx| {
+            let existing = tx
+                .query_row(q::PHOTO_BY_KEY, [key.as_bytes().as_slice()], photo_from_row)
+                .optional()
+                .map_err(db("look up photo by key"))?;
+            let Some(photo) = existing else {
+                tx.execute(
+                    q::PHOTO_INSERT,
+                    params![key.as_bytes().as_slice(), root.0, rel_path, now()],
+                )
+                .map_err(db("insert photo"))?;
+                return Ok(ScanOutcome::Inserted);
+            };
+            let moved = photo.root_id != root || photo.rel_path != rel_path;
+            if moved {
+                tx.execute(
+                    q::PHOTO_RELOCATE,
+                    params![photo.id.0, root.0, rel_path, now()],
+                )
+                .map_err(db("relocate photo"))?;
+            }
+            if photo.status == PhotoStatus::Missing {
+                apply_event(tx, photo.id, PhotoEvent::Found, None)?;
+                return Ok(ScanOutcome::Reappeared);
+            }
+            Ok(if moved {
+                ScanOutcome::Moved
+            } else {
+                ScanOutcome::Unchanged
+            })
+        })
+    }
+
+    /// After a full scan of `root`: flags `Pending` photos of that root whose
+    /// content key was not seen as `Missing`. Returns how many.
+    ///
+    /// Only `Pending` is flagged: the core state machine allows `NotFound`
+    /// from `Pending` and `Processing` only, and `Processing` is never
+    /// touched here. `Done`/`Failed` photos keep their status (their faces
+    /// are already stored; re-queuing them would duplicate faces).
+    pub fn mark_missing_except(
+        &self,
+        root: RootId,
+        seen: &HashSet<ContentKey>,
+    ) -> Result<usize, StoreError> {
+        self.write(|tx| {
+            tx.execute(q::SEEN_CREATE, [])
+                .map_err(db("create scan table"))?;
+            tx.execute(q::SEEN_CLEAR, [])
+                .map_err(db("clear scan table"))?;
+            {
+                let mut add = tx.prepare(q::SEEN_ADD).map_err(db("prepare scan insert"))?;
+                for key in seen {
+                    add.execute([key.as_bytes().as_slice()])
+                        .map_err(db("record seen key"))?;
+                }
+            }
+            let n = tx
+                .execute(q::PHOTOS_MARK_MISSING_UNSEEN, params![root.0, now()])
+                .map_err(db("flag missing photos"))?;
+            tx.execute(q::SEEN_CLEAR, [])
+                .map_err(db("clear scan table"))?;
+            Ok(n)
+        })
+    }
+
+    /// A photo by id.
+    pub fn photo(&self, id: PhotoId) -> Result<Option<Photo>, StoreError> {
+        self.read(|conn| {
+            conn.query_row(q::PHOTO_BY_ID, [id.0], photo_from_row)
+                .optional()
+                .map_err(db("read photo"))
+        })
+    }
+
+    /// A photo by its location.
+    pub fn photo_by_rel_path(
+        &self,
+        root: RootId,
+        rel_path: &str,
+    ) -> Result<Option<Photo>, StoreError> {
+        self.read(|conn| {
+            conn.query_row(q::PHOTO_BY_PATH, params![root.0, rel_path], photo_from_row)
+                .optional()
+                .map_err(db("read photo by path"))
+        })
+    }
+
+    // ---- people, faces, decisions
+
+    /// All people, by id.
+    pub fn people(&self) -> Result<Vec<Person>, StoreError> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare(q::PEOPLE_ALL).map_err(db("list people"))?;
+            stmt.query_map([], |r| {
+                Ok(Person {
+                    id: PersonId(r.get(0)?),
+                    name: r.get(1)?,
+                    group: r.get(2)?,
+                })
+            })
+            .map_err(db("list people"))?
+            .collect::<Result<_, _>>()
+            .map_err(db("read people"))
+        })
+    }
+
+    /// The faces of a photo, by id.
+    pub fn faces_of_photo(&self, photo: PhotoId) -> Result<Vec<FaceRecord>, StoreError> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare(q::FACES_OF_PHOTO).map_err(db("list faces"))?;
+            let rows = stmt
+                .query_map([photo.0], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        [
+                            r.get::<_, f64>(2)? as f32,
+                            r.get::<_, f64>(3)? as f32,
+                            r.get::<_, f64>(4)? as f32,
+                            r.get::<_, f64>(5)? as f32,
+                        ],
+                        r.get::<_, Vec<u8>>(6)?,
+                        r.get::<_, f64>(7)? as f32,
+                        r.get::<_, String>(8)?,
+                        r.get::<_, Vec<u8>>(9)?,
+                        r.get::<_, String>(10)?,
+                    ))
+                })
+                .map_err(db("list faces"))?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (id, photo_id, b, landmarks, score, quality, embedding, model_id) =
+                    row.map_err(db("read face"))?;
+                out.push(FaceRecord {
+                    id: FaceId(id),
+                    photo_id: PhotoId(photo_id),
+                    face: AnalyzedFace {
+                        detection: Detection {
+                            bbox: BoundingBox {
+                                x: b[0],
+                                y: b[1],
+                                width: b[2],
+                                height: b[3],
+                            },
+                            landmarks: blob_to_landmarks(&landmarks)?,
+                            score,
+                        },
+                        embedding: embedding_from_blob(&embedding)?,
+                        quality: parse_quality(&quality)?,
+                    },
+                    model_id,
+                });
+            }
+            Ok(out)
+        })
+    }
+
+    /// The current decision of a face, if any.
+    pub fn assignment(&self, face: FaceId) -> Result<Option<Assignment>, StoreError> {
+        self.read(|conn| current_assignment(conn, face))
+    }
+
+    /// The automatic decision of a face (`Auto`, `Review`, `Unknown`);
+    /// `None` when the face has none or a human decided it.
+    pub fn decision(&self, face: FaceId) -> Result<Option<MatchDecision>, StoreError> {
+        self.read(|conn| {
+            let Some(a) = current_assignment(conn, face)? else {
+                return Ok(None);
+            };
+            let mut stmt = conn
+                .prepare(q::CANDIDATES_GET)
+                .map_err(db("read candidates"))?;
+            let candidates: Vec<(PersonId, f32)> = stmt
+                .query_map([face.0], |r| {
+                    Ok((PersonId(r.get(0)?), r.get::<_, f64>(1)? as f32))
+                })
+                .map_err(db("read candidates"))?
+                .collect::<Result<_, _>>()
+                .map_err(db("read candidates"))?;
+            Ok(match a.source {
+                AssignmentSource::Auto => Some(MatchDecision::Auto {
+                    person: a
+                        .person
+                        .ok_or_else(|| backend("auto assignment without person"))?,
+                    score: a.score.unwrap_or_default(),
+                }),
+                AssignmentSource::Review => Some(MatchDecision::Review { candidates }),
+                AssignmentSource::Unknown => Some(MatchDecision::Unknown {
+                    best: candidates.first().copied(),
+                }),
+                AssignmentSource::Manual | AssignmentSource::Rejected => None,
+            })
+        })
+    }
+
+    /// Human decision: `Some(person)` assigns the face, `None` rejects it
+    /// ("not any known person"). Either way automatic matching leaves the
+    /// face alone from now on, and the change lands in the history.
+    pub fn set_manual_decision(
+        &self,
+        face: FaceId,
+        person: Option<PersonId>,
+    ) -> Result<(), StoreError> {
+        self.write(|tx| {
+            let source = match person {
+                Some(_) => AssignmentSource::Manual,
+                None => AssignmentSource::Rejected,
+            };
+            write_assignment(tx, face, (source, person, None, vec![]))
+        })
+    }
+
+    /// Decision history of a face, oldest first.
+    pub fn history(&self, face: FaceId) -> Result<Vec<HistoryEntry>, StoreError> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare(q::HISTORY_GET).map_err(db("read history"))?;
+            let rows = stmt
+                .query_map([face.0], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<i64>>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, Option<i64>>(4)?,
+                        r.get::<_, i64>(5)?,
+                    ))
+                })
+                .map_err(db("read history"))?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (id, old_source, old_person, new_source, new_person, at) =
+                    row.map_err(db("read history row"))?;
+                out.push(HistoryEntry {
+                    id,
+                    old: old_source
+                        .map(|s| {
+                            Ok::<_, StoreError>((
+                                AssignmentSource::parse(&s)?,
+                                old_person.map(PersonId),
+                            ))
+                        })
+                        .transpose()?,
+                    new: (
+                        AssignmentSource::parse(&new_source)?,
+                        new_person.map(PersonId),
+                    ),
+                    at,
+                });
+            }
+            Ok(out)
+        })
+    }
+
+    // ---- backups
+
+    /// Takes a snapshot into `backups/` through the SQLite backup API,
+    /// keeping the last 3. Returns the new file.
+    pub fn backup_now(&self) -> Result<PathBuf, StoreError> {
+        self.read(|conn| backup::rotating_backup(conn, &self.backups_dir))
+    }
+}
+
+// ------------------------------------------------------------------- port
+
+impl ProjectStore for SqliteStore {
+    fn recover_in_flight(&self) -> Result<usize, StoreError> {
+        self.write(|tx| {
+            tx.execute(q::PHOTOS_RECOVER, [now()])
+                .map_err(db("recover in-flight photos"))
+        })
+    }
+
+    fn claim_next(&self, after: Option<PhotoId>, n: usize) -> Result<Vec<Photo>, StoreError> {
+        self.write(|tx| {
+            let mut photos: Vec<Photo> = {
+                let mut stmt = tx
+                    .prepare(q::PHOTOS_CLAIMABLE)
+                    .map_err(db("select claimable photos"))?;
+                stmt.query_map(
+                    params![after.map_or(i64::MIN, |a| a.0), limit(n)],
+                    photo_from_row,
+                )
+                .map_err(db("select claimable photos"))?
+                .collect::<Result<_, _>>()
+                .map_err(db("read claimable photos"))?
+            };
+            for p in &mut photos {
+                p.apply(PhotoEvent::Claim)?;
+                tx.execute(q::PHOTO_SET_PROCESSING, params![p.id.0, now()])
+                    .map_err(db("claim photo"))?;
+            }
+            Ok(photos)
+        })
+    }
+
+    fn complete(
+        &self,
+        photo_id: PhotoId,
+        faces: Vec<AnalyzedFace>,
+        model_id: &str,
+    ) -> Result<(), StoreError> {
+        self.write(|tx| {
+            let (status, attempts) = read_state(tx, photo_id)?;
+            let (next, attempts) = transition(status, attempts, PhotoEvent::Complete)?;
+            {
+                let mut insert = tx
+                    .prepare(q::FACE_INSERT)
+                    .map_err(db("prepare face insert"))?;
+                for f in &faces {
+                    let d = &f.detection;
+                    insert
+                        .execute(params![
+                            photo_id.0,
+                            f64::from(d.bbox.x),
+                            f64::from(d.bbox.y),
+                            f64::from(d.bbox.width),
+                            f64::from(d.bbox.height),
+                            landmarks_to_blob(&d.landmarks),
+                            f64::from(d.score),
+                            quality_str(f.quality),
+                            f32s_to_blob(f.embedding.as_slice()),
+                            model_id,
+                        ])
+                        .map_err(db("insert face"))?;
+                }
+            }
+            tx.execute(
+                q::PHOTO_SET_STATUS,
+                params![photo_id.0, status_str(next), attempts, None::<&str>, now()],
+            )
+            .map_err(db("mark photo done"))?;
+            adopt_model_if_unset(tx, model_id)
+        })
+    }
+
+    fn fail(&self, photo_id: PhotoId, reason: &str) -> Result<(), StoreError> {
+        self.write(|tx| apply_event(tx, photo_id, PhotoEvent::Fail, Some(reason)))
+    }
+
+    fn mark_missing(&self, photo_id: PhotoId) -> Result<(), StoreError> {
+        self.write(|tx| apply_event(tx, photo_id, PhotoEvent::NotFound, None))
+    }
+
+    fn mark_unsupported(&self, photo_id: PhotoId, reason: &str) -> Result<(), StoreError> {
+        self.write(|tx| apply_event(tx, photo_id, PhotoEvent::Unsupported, Some(reason)))
+    }
+
+    fn counts(&self) -> Result<StatusCounts, StoreError> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare(q::PHOTO_COUNTS).map_err(db("count photos"))?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+                .map_err(db("count photos"))?;
+            let mut c = StatusCounts::default();
+            for row in rows {
+                let (status, n) = row.map_err(db("read counts"))?;
+                let n = usize::try_from(n).unwrap_or(0);
+                match parse_status(&status)? {
+                    PhotoStatus::Pending => c.pending = n,
+                    PhotoStatus::Processing => c.processing = n,
+                    PhotoStatus::Done => c.done = n,
+                    PhotoStatus::Failed => c.failed = n,
+                    PhotoStatus::Missing => c.missing = n,
+                    PhotoStatus::Unsupported => c.unsupported = n,
+                }
+            }
+            Ok(c)
+        })
+    }
+
+    fn add_person(&self, name: &str, group: Option<&str>) -> Result<PersonId, StoreError> {
+        self.write(|tx| {
+            tx.execute(q::PERSON_INSERT, params![name, group])
+                .map_err(db("add person"))?;
+            Ok(PersonId(tx.last_insert_rowid()))
+        })
+    }
+
+    fn add_enrollment_sample(
+        &self,
+        person: PersonId,
+        embedding: &Embedding,
+        source: &str,
+    ) -> Result<(), StoreError> {
+        self.write(|tx| {
+            let model = active_model_of(tx)?.unwrap_or_default();
+            tx.execute(
+                q::SAMPLE_INSERT,
+                params![
+                    person.0,
+                    source,
+                    f32s_to_blob(embedding.as_slice()),
+                    model,
+                    now()
+                ],
+            )
+            .map_err(db("add enrollment sample"))?;
+            Ok(())
+        })
+    }
+
+    fn gallery(&self) -> Result<Gallery, StoreError> {
+        self.read(|conn| {
+            let active = active_model_of(conn)?;
+            let mut stmt = conn
+                .prepare(q::SAMPLES_FOR_MODEL)
+                .map_err(db("read gallery"))?;
+            let rows = stmt
+                .query_map([active], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?))
+                })
+                .map_err(db("read gallery"))?;
+            let mut gallery = Gallery::new();
+            for row in rows {
+                let (person, blob) = row.map_err(db("read gallery row"))?;
+                gallery.add_sample(PersonId(person), embedding_from_blob(&blob)?);
+            }
+            Ok(gallery)
+        })
+    }
+
+    fn faces_for_matching(&self) -> Result<Vec<(FaceId, Embedding, FaceQuality)>, StoreError> {
+        self.read(|conn| {
+            let active = active_model_of(conn)?;
+            let mut stmt = conn
+                .prepare(q::FACES_FOR_MATCHING)
+                .map_err(db("read faces for matching"))?;
+            let rows = stmt
+                .query_map([active], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, Vec<u8>>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(db("read faces for matching"))?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (id, blob, quality) = row.map_err(db("read face row"))?;
+                out.push((
+                    FaceId(id),
+                    embedding_from_blob(&blob)?,
+                    parse_quality(&quality)?,
+                ));
+            }
+            Ok(out)
+        })
+    }
+
+    fn save_decisions(&self, decisions: Vec<(FaceId, MatchDecision)>) -> Result<(), StoreError> {
+        self.write(|tx| {
+            for (face, decision) in &decisions {
+                if current_assignment(tx, *face)?.is_some_and(|a| a.source.is_human()) {
+                    continue;
+                }
+                write_assignment(tx, *face, encode(decision))?;
+            }
+            Ok(())
+        })
+    }
+}

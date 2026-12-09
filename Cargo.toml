@@ -1,3 +1,3 @@
 [workspace]
 resolver = "3"
-members = ["spikes/m0-engine", "crates/lumen-core"]
+members = ["spikes/m0-engine", "crates/lumen-core", "crates/lumen-store"]

@@ -1,0 +1,146 @@
+//! The project folder: layout, single-writer lock and the open store.
+//!
+//! ```text
+//! <name>.lumen/
+//!   project.db  (+ -wal / -shm)
+//!   backups/  cache/faces/  exports/  logs/
+//!   lock
+//! ```
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::error::ProjectError;
+use crate::lock::ProjectLock;
+use crate::store::SqliteStore;
+
+const DB_FILE: &str = "project.db";
+const LOCK_FILE: &str = "lock";
+const SUBDIRS: [&str; 4] = ["backups", "cache/faces", "exports", "logs"];
+
+/// An open project: holds the lock for as long as it lives.
+#[derive(Debug)]
+pub struct Project {
+    // Field order is drop order: the connection closes (checkpointing the
+    // WAL) before the lock is released.
+    store: SqliteStore,
+    dir: PathBuf,
+    _lock: ProjectLock,
+}
+
+fn io_err(what: &str, e: &std::io::Error) -> ProjectError {
+    ProjectError::Io(format!("{what}: {e}"))
+}
+
+fn ensure_layout(dir: &Path) -> Result<(), ProjectError> {
+    for sub in SUBDIRS {
+        fs::create_dir_all(dir.join(sub)).map_err(|e| io_err(&format!("create {sub}"), &e))?;
+    }
+    Ok(())
+}
+
+impl Project {
+    /// Creates a new project folder (and parents). Fails if it already holds
+    /// a project.
+    pub fn create(dir: &Path) -> Result<Self, ProjectError> {
+        if dir.join(DB_FILE).exists() {
+            return Err(ProjectError::AlreadyExists(dir.display().to_string()));
+        }
+        ensure_layout(dir)?;
+        Self::open_inner(dir)
+    }
+
+    /// Opens an existing project, taking the single-writer lock.
+    pub fn open(dir: &Path) -> Result<Self, ProjectError> {
+        if !dir.join(DB_FILE).is_file() {
+            return Err(ProjectError::NotAProject(dir.display().to_string()));
+        }
+        ensure_layout(dir)?;
+        Self::open_inner(dir)
+    }
+
+    fn open_inner(dir: &Path) -> Result<Self, ProjectError> {
+        let lock = ProjectLock::acquire(&dir.join(LOCK_FILE))?;
+        let store = SqliteStore::open(&dir.join(DB_FILE), &dir.join("backups"))?;
+        Ok(Self {
+            store,
+            dir: dir.to_owned(),
+            _lock: lock,
+        })
+    }
+
+    /// The project's store.
+    pub fn store(&self) -> &SqliteStore {
+        &self.store
+    }
+
+    /// The project folder.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lumen_core::ports::ProjectStore;
+
+    use super::*;
+
+    #[test]
+    fn create_builds_the_layout_and_open_reads_it_back() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("Camp.lumen");
+        {
+            let project = Project::create(&path).expect("create");
+            project.store().add_person("Ana", None).expect("person");
+            assert_eq!(project.dir(), path);
+        }
+        for sub in ["backups", "cache/faces", "exports", "logs"] {
+            assert!(path.join(sub).is_dir(), "{sub}");
+        }
+        assert!(path.join("project.db").is_file());
+        assert!(!path.join("lock").exists(), "lock released on drop");
+        let reopened = Project::open(&path).expect("open");
+        assert_eq!(reopened.store().people().expect("people").len(), 1);
+    }
+
+    #[test]
+    fn create_refuses_an_existing_project_and_open_a_plain_folder() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert!(matches!(
+            Project::open(dir.path()),
+            Err(ProjectError::NotAProject(_))
+        ));
+        let path = dir.path().join("p.lumen");
+        drop(Project::create(&path).expect("create"));
+        assert!(matches!(
+            Project::create(&path),
+            Err(ProjectError::AlreadyExists(_))
+        ));
+    }
+
+    #[test]
+    fn second_open_fails_while_the_first_is_alive() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("p.lumen");
+        let first = Project::create(&path).expect("create");
+        assert!(matches!(
+            Project::open(&path),
+            Err(ProjectError::Locked { .. })
+        ));
+        drop(first);
+        Project::open(&path).expect("open after release");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn stale_lock_from_a_dead_process_is_taken_over() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("p.lumen");
+        drop(Project::create(&path).expect("create"));
+        fs::write(path.join("lock"), "pid=4294967000\nts=1\n").expect("plant stale lock");
+        let project = Project::open(&path).expect("take over stale lock");
+        drop(project);
+        assert!(!path.join("lock").exists());
+    }
+}
