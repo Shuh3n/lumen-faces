@@ -253,6 +253,10 @@ impl FaceEngine for OnnxFaceEngine {
     fn model_id(&self) -> &str {
         &self.model_id
     }
+
+    fn recover(&mut self, reason: &str) -> Result<(), EngineError> {
+        self.fall_back_to_cpu(reason)
+    }
 }
 
 #[cfg(test)]
@@ -537,6 +541,22 @@ pub(crate) mod tests {
         assert!(
             engine
                 .analyze(&black(640, 480))
+                .expect("analyze")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn trait_recover_is_the_cpu_fallback_and_is_harmless_on_cpu() {
+        if !have(&[YUNET_FILE, Recognizer::SFace.file_name()]) {
+            return;
+        }
+        let mut engine = OnnxFaceEngine::new(cpu_config(Recognizer::SFace)).expect("engine");
+        FaceEngine::recover(&mut engine, "device removed").expect("recover");
+        assert_eq!(engine.active_target(), ActiveTarget::Cpu);
+        assert!(
+            engine
+                .analyze(&black(320, 240))
                 .expect("analyze")
                 .is_empty()
         );
