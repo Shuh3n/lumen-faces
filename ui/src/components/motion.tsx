@@ -35,6 +35,9 @@ function MotionItem({ as: Tag = "div", phase, layout = "collapse", gap, classNam
  * turns false, keeps the last children mounted until the exit animation has played.
  * Pass the content only when it exists (`show={!!error}` with `{error && <Banner error={error} />}`):
  * the previous content is what stays on screen while it leaves.
+ * Spacing: inside `space-y-*` parents the margin is animated away with the block, so nothing pops.
+ * Inside a flex or grid parent with `gap-*` the gap cannot be animated: it disappears at the end of
+ * the exit (a jump of at most one gap). Prefer `space-y-*` around a `Reveal`.
  */
 export function Reveal({
   show,

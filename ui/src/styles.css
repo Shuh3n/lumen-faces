@@ -50,7 +50,7 @@
   --duration-micro: 150ms; /* hover, press, focus feedback */
   --duration-expand: 240ms; /* collapsibles, list items, banners */
   --duration-leave: 180ms; /* exits are quicker than entrances */
-  --duration-lang: 160ms; /* language cross-fade, each half */
+  --duration-lang: 110ms; /* language cross-fade, each half */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -274,30 +274,32 @@
   }
 }
 
+/* Collapsibles use the same grid-rows trick as list items: no measured height, no layout reads. */
 @keyframes lumen-collapsible-down {
   from {
-    height: 0;
+    grid-template-rows: 0fr;
     opacity: 0;
   }
   to {
-    height: var(--radix-collapsible-content-height);
+    grid-template-rows: 1fr;
     opacity: 1;
   }
 }
 
 @keyframes lumen-collapsible-up {
   from {
-    height: var(--radix-collapsible-content-height);
+    grid-template-rows: 1fr;
     opacity: 1;
   }
   to {
-    height: 0;
+    grid-template-rows: 0fr;
     opacity: 0;
   }
 }
 
-/* Items that appear or disappear: height via grid rows, plus a short fade and slide. The margin
- * is animated too so the gap that `space-y-*` leaves behind does not pop. */
+/* Items that appear or disappear: height via grid rows, plus a short fade and slide. The margin is
+ * animated too (only `Reveal` needs it: it sits among `space-y-*` siblings, whose margin would
+ * otherwise pop; lists keep their spacing inside the item). Flex or grid `gap` cannot be animated. */
 @keyframes lumen-item-in {
   from {
     grid-template-rows: 0fr;
@@ -360,7 +362,8 @@
 }
 
 @utility motion-collapsible {
-  overflow: hidden;
+  display: grid;
+  grid-template-rows: 1fr;
   &[data-state="open"] {
     animation: lumen-collapsible-down var(--duration-expand) var(--ease-emphasized) both;
   }
@@ -428,13 +431,24 @@
   }
 }
 
-/* Language switch: the whole page (dialogs included, their dimming overlay excepted) fades out,
- * the text changes while it is invisible, then it fades back in. See i18n/index.ts. */
-html.lang-fading body > *:not([data-motion-overlay]) {
+/* Language switch: the page fades out, the text changes while it is invisible, then it fades back
+ * in (see i18n/index.ts). The dimming overlay never fades, and open dialogs keep their frame: only
+ * what is inside them fades. Nothing can be clicked while the page is invisible. */
+html.lang-fading body > *,
+html.lang-fading [role="dialog"] > *,
+html.lang-fading [role="alertdialog"] > * {
+  pointer-events: none;
+}
+
+html.lang-fading body > *:not([data-motion-overlay], [role="dialog"], [role="alertdialog"]),
+html.lang-fading [role="dialog"] > *,
+html.lang-fading [role="alertdialog"] > * {
   transition: opacity var(--duration-lang) var(--ease);
 }
 
-html.lang-out body > *:not([data-motion-overlay]) {
+html.lang-out body > *:not([data-motion-overlay], [role="dialog"], [role="alertdialog"]),
+html.lang-out [role="dialog"] > *,
+html.lang-out [role="alertdialog"] > * {
   opacity: 0;
   transition-timing-function: var(--ease-in);
 }
