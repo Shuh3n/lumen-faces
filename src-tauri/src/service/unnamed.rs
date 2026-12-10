@@ -2,8 +2,9 @@
 //! `lumen_core::unnamed`), shown on the results screen, given a name on request and exported
 //! next to everybody else.
 //!
-//! Groups are never stored: they are recomputed from the cached embeddings, so the same data
-//! always gives the same letters. A group becomes a real person only when somebody names it.
+//! Groups are never stored: they are recomputed from the cached embeddings. Only the letters
+//! are remembered (per face, schema v5), so a group keeps its letter when others are named or
+//! new groups appear. A group becomes a real person only when somebody names it.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -41,7 +42,7 @@ fn spread<T: Copy>(items: &[T], n: usize) -> Vec<T> {
 
 fn sorted_unnamed(store: &SqliteStore) -> Result<UnnamedPeople, StoreError> {
     let policy = effective_policy(store, store.active_model()?.as_deref())?;
-    lumen_core::unnamed::unnamed_people_of(store, policy.t_high)
+    lumen_core::unnamed::unnamed_people_with_letters(store, policy.t_high)
 }
 
 impl AppService {
@@ -54,10 +55,9 @@ impl AppService {
             people: found
                 .groups
                 .iter()
-                .enumerate()
-                .map(|(i, group)| UnnamedPersonDto {
+                .map(|group| UnnamedPersonDto {
                     key: group.key.0,
-                    letter: letter_label(i),
+                    letter: letter_label(group.letter),
                     photo_count: group.photos.len(),
                     face_count: group.faces.len(),
                     representative_face_id: group.key.0,
@@ -183,9 +183,9 @@ impl<'a> ExportView<'a> {
         let found = sorted_unnamed(self.store)?;
         let mut people = Vec::new();
         let mut photos = BTreeMap::new();
-        for (i, group) in found.groups.iter().enumerate() {
-            let id = unnamed_person_id(i);
-            people.push((id, self.language.unnamed(&letter_label(i))));
+        for group in &found.groups {
+            let id = unnamed_person_id(group.letter);
+            people.push((id, self.language.unnamed(&letter_label(group.letter))));
             photos.insert(id, group.photos.clone());
         }
         if !found.unidentified_photos.is_empty() {

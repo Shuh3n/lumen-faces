@@ -162,12 +162,55 @@ fn giving_a_name_enrolls_the_group_and_sorts_the_rest_again() {
     assert_eq!(people[0].id, named.person_id);
     assert_eq!(people[0].name, "Ana Perez");
     assert_eq!(people[0].photo_count, 6, "the group and the extra photo");
-    // B moved up to A; the faces of the new person are no longer unknown.
+    // B keeps its letter; the faces of the new person are no longer unknown.
     let after = h.unnamed();
     assert_eq!(after.people.len(), 1);
-    assert_eq!(after.people[0].letter, "A");
+    assert_eq!(after.people[0].letter, "B");
     assert_eq!(after.people[0].photo_count, 3);
     assert!(after.unidentified_photos <= first.unidentified_photos);
+}
+
+#[test]
+fn a_new_group_after_naming_gets_a_fresh_letter_and_the_old_ones_stay() {
+    let h = plain();
+    h.with_faces(&crowd());
+    let first = h.unnamed();
+    assert_eq!(first.people.len(), 2);
+    h.service
+        .name_unnamed_person(first.people[0].key, "Ana")
+        .expect("name");
+    // More photos of a new identity (5): it must not take the freed "A".
+    h.store_do(|s| {
+        let root = s.roots().expect("roots")[0].id;
+        for i in 0..4 {
+            let rel = format!("late_{i}.jpg");
+            s.upsert_scanned_photo(root, &rel, key(100 + i)).expect("upsert");
+            let id = s
+                .photo_by_rel_path(root, &rel)
+                .expect("lookup")
+                .expect("photo")
+                .id;
+            s.claim_next(None, 1).expect("claim");
+            s.complete(id, vec![of(5, i as usize), of(1, i as usize)], "m1")
+                .expect("complete");
+        }
+    });
+    h.service.run_match().expect("match");
+    let after = h.unnamed();
+    let letters: Vec<(&str, usize)> = after
+        .people
+        .iter()
+        .map(|p| (p.letter.as_str(), p.photo_count))
+        .collect();
+    assert!(
+        letters.iter().any(|(l, n)| *l == "B" && *n == 7),
+        "B keeps its letter and grows: {letters:?}"
+    );
+    assert!(
+        letters.iter().any(|(l, n)| *l == "C" && *n == 4),
+        "the newcomer gets the next letter: {letters:?}"
+    );
+    assert!(letters.iter().all(|(l, _)| *l != "A"), "A is not reused");
 }
 
 #[test]
@@ -266,7 +309,7 @@ fn named_people_keep_their_own_folder_next_to_the_unnamed_ones() {
         .expect("name");
     let out = h.out();
     h.export_and_wait(&out, spanish());
-    assert_eq!(names_in(&out), vec!["Ana", "Persona A", "Sin identificar"]);
+    assert_eq!(names_in(&out), vec!["Ana", "Persona B", "Sin identificar"]);
     assert_eq!(names_in(&out.join("Ana")).len(), 5);
 }
 
@@ -327,4 +370,19 @@ fn collages_and_zips_include_unnamed_people_too() {
     assert!(out.join("Zips").join("Persona A.zip").is_file());
     assert!(out.join("Zips").join("Sin identificar.zip").is_file());
     assert!(out.join("Collages").join("Persona B_01.jpg").is_file());
+}
+
+#[test]
+fn the_export_folder_keeps_the_letter_after_someone_else_is_named() {
+    let h = plain();
+    h.with_faces(&crowd());
+    let first = h.unnamed();
+    h.service
+        .name_unnamed_person(first.people[0].key, "Ana")
+        .expect("name");
+    let out = h.out();
+    h.export_and_wait(&out, spanish());
+    let names = names_in(&out);
+    assert!(names.iter().any(|n| n == "Persona B"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "Persona A"), "{names:?}");
 }
