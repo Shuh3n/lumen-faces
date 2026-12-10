@@ -2,6 +2,7 @@ import { Unplug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { WaitingRoot } from "../../api";
+import { AnimatedList } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
 
@@ -18,12 +19,15 @@ interface WaitingNoticeProps {
 /** A calm notice: those photos are not lost, they wait for their drive. */
 export function WaitingNotice({ waiting, onRemap, onLookAgain, disabled }: WaitingNoticeProps) {
   const { t } = useTranslation();
-  if (waiting.length === 0) return null;
   return (
-    <div className="space-y-3">
-      {waiting.map((root) => (
+    <AnimatedList
+      as="div"
+      itemAs="div"
+      gap="0.75rem"
+      items={waiting}
+      keyOf={(root) => String(root.rootId)}
+      renderItem={(root) => (
         <Callout
-          key={root.rootId}
           tone="warn"
           title={t("photos.waiting.title", { count: root.photos, name: root.label })}
           actions={
@@ -40,7 +44,7 @@ export function WaitingNotice({ waiting, onRemap, onLookAgain, disabled }: Waiti
         >
           {t("photos.waiting.help")}
         </Callout>
-      ))}
-    </div>
+      )}
+    />
   );
 }

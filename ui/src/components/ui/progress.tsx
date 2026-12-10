@@ -28,12 +28,13 @@ export function Progress({ value, label, valueText, className, paused = false }:
     >
       <div
         className={cn(
-          "h-full rounded-full transition-[width] duration-300 ease-out",
+          // Moves with transform, not width: no layout work on every tick, even on a slow PC.
+          "h-full w-full rounded-full transition-transform duration-300 ease-out",
           paused ? "bg-border-strong" : "bg-primary",
           // Unknown total: a partial bar plus sheen; with reduced motion, a plain full neutral bar.
-          !known && "w-[35%] motion-reduce:w-full motion-reduce:bg-border-strong",
+          !known && "-translate-x-[65%] motion-reduce:translate-x-0 motion-reduce:bg-border-strong",
         )}
-        style={known ? { width: `${Math.max(2, value)}%` } : undefined}
+        style={known ? { transform: `translateX(${Math.max(2, Math.min(100, value)) - 100}%)` } : undefined}
       />
       {!known && (
         <div className="absolute inset-y-0 left-0 w-1/3 animate-[lumen-sheen_1.6s_ease-in-out_infinite] bg-glow/40 motion-reduce:hidden" />

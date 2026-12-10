@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "../../components/ui/alert-dialog";
+import { Reveal } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
 import { Progress } from "../../components/ui/progress";
@@ -100,8 +101,12 @@ export function ProcessingPanel({
           ) : (
             <p className="text-lg font-semibold">{counts}</p>
           )}
-          {paused && <p className="text-muted">{t("photos.pausedHint")}</p>}
-          {runState === "stopping" && <p className="text-muted">{t("photos.stoppingHint")}</p>}
+          <Reveal show={paused}>
+            <p className="text-muted">{t("photos.pausedHint")}</p>
+          </Reveal>
+          <Reveal show={runState === "stopping"}>
+            <p className="text-muted">{t("photos.stoppingHint")}</p>
+          </Reveal>
         </div>
         <ul className="flex flex-wrap gap-x-6 gap-y-1 text-muted">
           {engine && (
@@ -114,15 +119,19 @@ export function ProcessingPanel({
         </ul>
       </div>
 
-      {fellBack && <Callout tone="info">{t("photos.fallback")}</Callout>}
-      {unreachable.length > 0 && (
+      <Reveal show={fellBack}>
+        <Callout tone="info">{t("photos.fallback")}</Callout>
+      </Reveal>
+      <Reveal show={unreachable.length > 0}>
         <Callout tone="warn">{t("photos.unreachable", { names: unreachable.map((root) => root.label).join(", ") })}</Callout>
-      )}
-      {backupWarning && (
-        <Callout tone="warn">
-          {backupWarning.code === "no_space" ? t("photos.backupWarning.noSpace") : t("photos.backupWarning.other")}
-        </Callout>
-      )}
+      </Reveal>
+      <Reveal show={Boolean(backupWarning)}>
+        {backupWarning && (
+          <Callout tone="warn">
+            {backupWarning.code === "no_space" ? t("photos.backupWarning.noSpace") : t("photos.backupWarning.other")}
+          </Callout>
+        )}
+      </Reveal>
 
       <div className="flex flex-wrap items-center gap-3">
         {paused ? (

@@ -2,6 +2,7 @@ import { Check, FolderOpen, Unplug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { RootInfo } from "../../api";
+import { AnimatedList } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 
@@ -17,9 +18,12 @@ export function RootList({ roots, disabled, onRemap }: RootListProps) {
   return (
     <div className="space-y-2">
       <h3 className="text-lg font-bold">{t("photos.rootsTitle")}</h3>
-      <ul className="divide-y divide-border rounded-md border border-border">
-        {roots.map((root) => (
-          <li key={root.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+      <AnimatedList
+        className="divide-y divide-border rounded-md border border-border"
+        items={roots}
+        keyOf={(root) => String(root.id)}
+        renderItem={(root) => (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
             <FolderOpen className="size-6 shrink-0 text-primary" aria-hidden />
             <div className="min-w-0 flex-1">
               <p className="truncate font-semibold">{root.label}</p>
@@ -46,9 +50,9 @@ export function RootList({ roots, disabled, onRemap }: RootListProps) {
                 {t("photos.remap")}
               </Button>
             )}
-          </li>
-        ))}
-      </ul>
+          </div>
+        )}
+      />
     </div>
   );
 }

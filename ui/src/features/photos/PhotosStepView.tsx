@@ -15,6 +15,7 @@ import type {
 } from "../../api";
 import { BusyNote } from "../../components/busy-note";
 import { ErrorBanner } from "../../components/error-banner";
+import { Reveal } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
 import { Progress } from "../../components/ui/progress";
@@ -76,21 +77,23 @@ export function PhotosStepView(props: PhotosStepViewProps) {
 
   return (
     <div className="space-y-6">
-      {!running && (
+      <Reveal show={!running}>
         <div className="space-y-2">
           <h3 className="text-lg font-bold">{t("photos.heading")}</h3>
           <p>{t("photos.explain")}</p>
         </div>
-      )}
+      </Reveal>
 
-      {error && (
-        <ErrorBanner
-          error={error}
-          actionLabel={error.code === "busy" ? undefined : t("common.retry")}
-          onAction={props.onRetry}
-          onDismiss={props.onDismissError}
-        />
-      )}
+      <Reveal show={Boolean(error)}>
+        {error && (
+          <ErrorBanner
+            error={error}
+            actionLabel={error.code === "busy" ? undefined : t("common.retry")}
+            onAction={props.onRetry}
+            onDismiss={props.onDismissError}
+          />
+        )}
+      </Reveal>
 
       {running ? (
         <ProcessingPanel
@@ -106,7 +109,9 @@ export function PhotosStepView(props: PhotosStepViewProps) {
         />
       ) : (
         <>
-          {props.isScanning && <ScanProgressView scan={props.scan} />}
+          <Reveal show={props.isScanning}>
+            <ScanProgressView scan={props.scan} />
+          </Reveal>
 
           <RootList roots={props.roots} disabled={locked} onRemap={props.onRemapRoot} />
 
@@ -117,33 +122,37 @@ export function PhotosStepView(props: PhotosStepViewProps) {
             onLookAgain={props.onRescan}
           />
 
-          {props.scanResult && !props.isScanning && <ScanSummary result={props.scanResult} />}
+          <Reveal show={Boolean(props.scanResult) && !props.isScanning}>
+            {props.scanResult && <ScanSummary result={props.scanResult} />}
+          </Reveal>
 
-          {counts.total > 0 && <p className="text-muted">{t("photos.inProject", { count: counts.total })}</p>}
+          <Reveal show={counts.total > 0}>
+            <p className="text-muted">{t("photos.inProject", { count: counts.total })}</p>
+          </Reveal>
 
           <div className="space-y-3">
-            {waiting > 0 && !props.isScanning && props.peopleCount === 0 && (
-              // Searching without anyone to look for would be pointless: send them to step 1 instead.
+            {/* Searching without anyone to look for would be pointless: send them to step 1 instead. */}
+            <Reveal show={waiting > 0 && !props.isScanning && props.peopleCount === 0}>
               <Button size="lg" variant="primary" onClick={props.onGoToPeople} className="w-full sm:w-auto">
                 <Users aria-hidden />
                 {t("photos.firstAddPeople")}
               </Button>
-            )}
-            {waiting > 0 && !props.isScanning && props.peopleCount > 0 && (
-              <>
+            </Reveal>
+            <Reveal show={waiting > 0 && !props.isScanning && props.peopleCount > 0}>
+              <div className="space-y-3">
                 <Button size="lg" variant="primary" onClick={props.onStart} disabled={locked} className="w-full sm:w-auto">
                   <ScanSearch aria-hidden />
                   {handled > 0 ? t("photos.continue") : t("photos.find")}
                 </Button>
                 <p className="text-muted">{t("photos.findHint")}</p>
-              </>
-            )}
-            {allChecked && !props.isScanning && (
+              </div>
+            </Reveal>
+            <Reveal show={allChecked && !props.isScanning}>
               <Callout tone="success">
                 {props.processResult?.stoppedEarly ? t("photos.stoppedEarly") : t("photos.allDone")}
               </Callout>
-            )}
-            {!props.isScanning && (
+            </Reveal>
+            <Reveal show={!props.isScanning}>
               <Button
                 size={counts.total === 0 ? "lg" : "default"}
                 variant={counts.total === 0 ? "primary" : "secondary"}
@@ -154,8 +163,10 @@ export function PhotosStepView(props: PhotosStepViewProps) {
                 <FolderPlus aria-hidden />
                 {props.roots.length === 0 ? t("photos.add") : t("photos.addAnother")}
               </Button>
-            )}
-            {props.busy && <BusyNote job={props.busyJob} />}
+            </Reveal>
+            <Reveal show={props.busy}>
+              <BusyNote job={props.busyJob} />
+            </Reveal>
           </div>
 
           <ProblemPhotos
@@ -165,12 +176,12 @@ export function PhotosStepView(props: PhotosStepViewProps) {
             disabled={locked}
           />
 
-          {allChecked && !props.isScanning && (
+          <Reveal show={allChecked && !props.isScanning}>
             <Button size="lg" variant="primary" onClick={props.onNext} className="w-full sm:w-auto">
               {t("steps.next.results")}
               <ArrowRight aria-hidden />
             </Button>
-          )}
+          </Reveal>
         </>
       )}
     </div>
@@ -196,9 +207,9 @@ function ScanSummary({ result }: { result: ScanFinished }) {
         <CheckCircle2 className="size-6" aria-hidden />
         {result.inserted > 0 ? t("photos.scanDone", { count: result.inserted }) : t("photos.scanNothingNew")}
       </p>
-      {result.unavailableRoots.length > 0 && (
+      <Reveal show={result.unavailableRoots.length > 0}>
         <Callout tone="warn">{t("photos.scanUnavailable", { names: result.unavailableRoots.join(", ") })}</Callout>
-      )}
+      </Reveal>
     </div>
   );
 }
