@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from "react";
 
+import { Reveal } from "../../components/motion";
 import { Checkbox } from "../../components/ui/checkbox";
 import { cn } from "../../lib/utils";
 
@@ -23,8 +24,8 @@ export function ChoiceCard({ id, checked, onCheckedChange, title, hint, art, chi
   return (
     <div
       className={cn(
-        "rounded-lg border-2 transition-colors duration-200",
-        checked ? "border-primary bg-primary-soft" : "border-border bg-surface",
+        "rounded-lg border-2 transition-interactive",
+        checked ? "border-primary bg-primary-soft" : "border-border bg-surface hover:border-primary hover:bg-primary-soft/60",
       )}
     >
       <label htmlFor={id} className="flex min-h-24 cursor-pointer items-center gap-4 rounded-lg p-4">
@@ -40,7 +41,9 @@ export function ChoiceCard({ id, checked, onCheckedChange, title, hint, art, chi
           onCheckedChange={(value) => onCheckedChange(value === true)}
         />
       </label>
-      {checked && children && <div className="space-y-4 border-t border-primary/30 p-4">{children}</div>}
+      <Reveal show={checked && Boolean(children)}>
+        <div className="space-y-4 border-t border-primary/30 p-4">{children}</div>
+      </Reveal>
     </div>
   );
 }

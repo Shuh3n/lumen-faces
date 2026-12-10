@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "../../components/ui/alert-dialog";
+import { Reveal } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Progress } from "../../components/ui/progress";
 import { announcedPercent, formatEta } from "../../lib/format";
@@ -85,15 +86,19 @@ export function ExportPanel({ state, progress, onPause, onResume, onStop }: Expo
           ) : (
             <p className="text-lg font-semibold">{counts}</p>
           )}
-          {state === "running" && progress?.personName && (
-            <p className="text-muted">{t("share.working.current", { name: progress.personName })}</p>
-          )}
-          {paused && <p className="text-muted">{t("share.working.pausedHint")}</p>}
-          {state === "stopping" && <p className="text-muted">{t("share.working.stoppingHint")}</p>}
+          <Reveal show={state === "running" && Boolean(progress?.personName)}>
+            <p className="text-muted">{t("share.working.current", { name: progress?.personName ?? "" })}</p>
+          </Reveal>
+          <Reveal show={paused}>
+            <p className="text-muted">{t("share.working.pausedHint")}</p>
+          </Reveal>
+          <Reveal show={state === "stopping"}>
+            <p className="text-muted">{t("share.working.stoppingHint")}</p>
+          </Reveal>
         </div>
-        {progress && progress.failed > 0 && (
-          <p className="text-muted">{t("share.working.problemsSoFar", { count: progress.failed })}</p>
-        )}
+        <Reveal show={Boolean(progress && progress.failed > 0)}>
+          <p className="text-muted">{t("share.working.problemsSoFar", { count: progress?.failed ?? 0 })}</p>
+        </Reveal>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

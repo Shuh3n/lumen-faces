@@ -12,6 +12,7 @@ import type {
 } from "../../api";
 import { BusyNote } from "../../components/busy-note";
 import { ErrorBanner } from "../../components/error-banner";
+import { Reveal } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
 import { Checkbox } from "../../components/ui/checkbox";
@@ -78,8 +79,10 @@ export function ShareStepView(props: ShareStepViewProps) {
 
   if (running) {
     return (
-      <div className="space-y-6">
-        {props.error && <ErrorBanner error={props.error} onDismiss={props.onDismissError} />}
+      <div className="animate-fade space-y-6">
+        <Reveal show={Boolean(props.error)}>
+          {props.error && <ErrorBanner error={props.error} onDismiss={props.onDismissError} />}
+        </Reveal>
         <ExportPanel
           state={exportState}
           progress={props.progress}
@@ -92,8 +95,10 @@ export function ShareStepView(props: ShareStepViewProps) {
   }
   if (result) {
     return (
-      <div className="space-y-6">
-        {props.error && <ErrorBanner error={props.error} onDismiss={props.onDismissError} />}
+      <div className="animate-fade space-y-6">
+        <Reveal show={Boolean(props.error)}>
+          {props.error && <ErrorBanner error={props.error} onDismiss={props.onDismissError} />}
+        </Reveal>
         <ShareResult
           result={result}
           onOpenFolder={() => props.onOpenFolder(result.outDir)}
@@ -145,7 +150,7 @@ function Choices(props: ShareStepViewProps & { focusHeading: boolean }) {
   const showMissing = missing && !hasSomethingToMake(choices);
 
   return (
-    <div className="space-y-6">
+    <div className="animate-fade space-y-6">
       <div className="space-y-2">
         <h3 ref={heading} tabIndex={-1} className="text-lg font-bold outline-offset-4">
           {t("share.heading")}
@@ -153,16 +158,19 @@ function Choices(props: ShareStepViewProps & { focusHeading: boolean }) {
         <p>{t("share.explain")}</p>
       </div>
 
-      {props.error && (
-        <ErrorBanner
-          error={props.error}
-          actionLabel={props.error.code === "busy" ? undefined : t("common.retry")}
-          onAction={props.onRetry}
-          onDismiss={props.onDismissError}
-        />
-      )}
+      <Reveal show={Boolean(props.error)}>
+        {props.error && (
+          <ErrorBanner
+            error={props.error}
+            actionLabel={props.error.code === "busy" ? undefined : t("common.retry")}
+            onAction={props.onRetry}
+            onDismiss={props.onDismissError}
+          />
+        )}
+      </Reveal>
 
-      {unfinished && (
+      <Reveal show={Boolean(unfinished)}>
+        {unfinished && (
         <Callout
           tone="info"
           title={t("share.unfinished.title")}
@@ -176,17 +184,20 @@ function Choices(props: ShareStepViewProps & { focusHeading: boolean }) {
           <p title={unfinished.outDir}>{t("share.unfinished.body", { count: unfinished.remaining, folder: unfinished.folder })}</p>
           {!unfinished.canContinue && <p className="font-semibold">{t("share.unfinished.folderGone")}</p>}
         </Callout>
-      )}
+        )}
+      </Reveal>
 
-      {choices.person && (
-        <div className="flex flex-wrap items-center gap-3 rounded-md bg-primary-soft p-3 text-on-primary-soft">
-          <p className="min-w-0 flex-1 font-semibold">{t("share.onlyOne", { name: choices.person.name })}</p>
-          <Button onClick={() => set({ person: null })}>
-            <X aria-hidden />
-            {t("share.everyone")}
-          </Button>
-        </div>
-      )}
+      <Reveal show={Boolean(choices.person)}>
+        {choices.person && (
+          <div className="flex flex-wrap items-center gap-3 rounded-md bg-primary-soft p-3 text-on-primary-soft">
+            <p className="min-w-0 flex-1 font-semibold">{t("share.onlyOne", { name: choices.person.name })}</p>
+            <Button onClick={() => set({ person: null })}>
+              <X aria-hidden />
+              {t("share.everyone")}
+            </Button>
+          </div>
+        )}
+      </Reveal>
 
       <fieldset className="space-y-3" aria-describedby={showMissing ? "share-missing" : undefined}>
         <legend className="mb-2 text-lg font-bold">{t("share.legend")}</legend>
@@ -279,16 +290,17 @@ function Choices(props: ShareStepViewProps & { focusHeading: boolean }) {
           </div>
         </div>
 
-        {showMissing && (
+        <Reveal show={showMissing}>
           <p id="share-missing" role="alert" className="font-semibold text-danger-ink">
             {t("share.nothingChosen")}
           </p>
-        )}
+        </Reveal>
       </fieldset>
 
       <PreviewLine preview={preview} person={choices.person} onRetry={props.onRetry} />
 
-      {preview.status === "ready" && preview.data.toCheck > 0 && (
+      <Reveal show={preview.status === "ready" && preview.data.toCheck > 0}>
+        {preview.status === "ready" && (
         <Callout
           tone="info"
           title={t("share.toCheck.title", { count: preview.data.toCheck })}
@@ -301,7 +313,8 @@ function Choices(props: ShareStepViewProps & { focusHeading: boolean }) {
         >
           {t("share.toCheck.body")}
         </Callout>
-      )}
+        )}
+      </Reveal>
 
       <div className="space-y-2">
         <Button
@@ -318,10 +331,13 @@ function Choices(props: ShareStepViewProps & { focusHeading: boolean }) {
         <p id="share-start-hint" className="text-muted">
           {nothingToShare ? t("share.startNothing") : t("share.startHint")}
         </p>
-        {locked && <BusyNote job={props.busyJob} />}
+        <Reveal show={locked}>
+          <BusyNote job={props.busyJob} />
+        </Reveal>
       </div>
 
-      {finished && (
+      <Reveal show={Boolean(finished)}>
+        {finished && (
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-sunken p-4">
           <p className="min-w-0 flex-1" title={finished.outDir}>
             <span className="block font-bold">{t("share.last.title")}</span>
@@ -332,7 +348,8 @@ function Choices(props: ShareStepViewProps & { focusHeading: boolean }) {
             {t("share.openFolder")}
           </Button>
         </div>
-      )}
+        )}
+      </Reveal>
     </div>
   );
 }
@@ -374,12 +391,14 @@ function PreviewLine({
               ? t("share.preview.people", { count: text.people, photos: photos(text.photos) })
               : t("share.preview.onlyOthers", { photos: photos(text.photos) })}
       </p>
-      {text.kind === "people" && text.unnamed > 0 && (
-        <p className="text-muted">{t("share.preview.unnamed", { count: text.unnamed })}</p>
-      )}
-      {text.kind === "people" && text.unidentifiedPhotos > 0 && (
-        <p className="text-muted">{t("share.preview.unidentified", { photos: photos(text.unidentifiedPhotos) })}</p>
-      )}
+      <Reveal show={text.kind === "people" && text.unnamed > 0}>
+        <p className="text-muted">{t("share.preview.unnamed", { count: text.kind === "people" ? text.unnamed : 0 })}</p>
+      </Reveal>
+      <Reveal show={text.kind === "people" && text.unidentifiedPhotos > 0}>
+        <p className="text-muted">
+          {t("share.preview.unidentified", { photos: photos(text.kind === "people" ? text.unidentifiedPhotos : 0) })}
+        </p>
+      </Reveal>
     </div>
   );
 }
@@ -387,7 +406,7 @@ function PreviewLine({
 /** The whole row is the click target (>= 44 px), not just the dot. */
 function Option({ id, value, label }: { id: string; value: string; label: string }) {
   return (
-    <label htmlFor={id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-1 hover:bg-primary-soft">
+    <label htmlFor={id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-1 transition-interactive hover:bg-primary-soft">
       <RadioItem id={id} value={value} />
       <span>{label}</span>
     </label>
