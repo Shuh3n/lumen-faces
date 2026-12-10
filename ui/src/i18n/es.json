@@ -459,7 +459,11 @@
       "people_other": "Se van a preparar las fotos de {{count}} personas ({{photos}})",
       "person": "Se van a preparar las fotos de {{name}} ({{photos}})",
       "photos_one": "{{count, number}} foto",
-      "photos_other": "{{count, number}} fotos"
+      "photos_other": "{{count, number}} fotos",
+      "onlyOthers": "Se van a preparar las fotos sin nombre ({{photos}})",
+      "unnamed_one": "Incluye a {{count}} persona sin nombre, con su propia carpeta.",
+      "unnamed_other": "Incluye a {{count}} personas sin nombre, cada una con su carpeta.",
+      "unidentified": "Las fotos sin identificar ({{photos}}) van a una carpeta aparte, «Sin identificar»."
     },
     "toCheck": {
       "title_one": "Queda {{count, number}} cara por revisar",

@@ -342,16 +342,27 @@ function PreviewLine({
     );
   }
   const text = describePreview(preview.data, person);
+  const photos = (count: number) => t("share.preview.photos", { count });
   return (
-    <p role="status" className={cn("text-lg font-semibold", text.kind === "none" && "text-muted")}>
-      {text.kind === "none"
-        ? text.name
-          ? t("share.preview.noneOne", { name: text.name })
-          : t("share.preview.none")
-        : text.kind === "person"
-          ? t("share.preview.person", { name: text.name, photos: t("share.preview.photos", { count: text.photos }) })
-          : t("share.preview.people", { count: text.people, photos: t("share.preview.photos", { count: text.photos }) })}
-    </p>
+    <div role="status" className="space-y-1">
+      <p className={cn("text-lg font-semibold", text.kind === "none" && "text-muted")}>
+        {text.kind === "none"
+          ? text.name
+            ? t("share.preview.noneOne", { name: text.name })
+            : t("share.preview.none")
+          : text.kind === "person"
+            ? t("share.preview.person", { name: text.name, photos: photos(text.photos) })
+            : text.people > 0
+              ? t("share.preview.people", { count: text.people, photos: photos(text.photos) })
+              : t("share.preview.onlyOthers", { photos: photos(text.photos) })}
+      </p>
+      {text.kind === "people" && text.unnamed > 0 && (
+        <p className="text-muted">{t("share.preview.unnamed", { count: text.unnamed })}</p>
+      )}
+      {text.kind === "people" && text.unidentifiedPhotos > 0 && (
+        <p className="text-muted">{t("share.preview.unidentified", { photos: photos(text.unidentifiedPhotos) })}</p>
+      )}
+    </div>
   );
 }
 

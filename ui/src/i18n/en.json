@@ -459,7 +459,11 @@
       "people_other": "Photos of {{count}} people will be prepared ({{photos}})",
       "person": "{{name}}'s photos will be prepared ({{photos}})",
       "photos_one": "{{count, number}} photo",
-      "photos_other": "{{count, number}} photos"
+      "photos_other": "{{count, number}} photos",
+      "onlyOthers": "Photos without a name will be prepared ({{photos}})",
+      "unnamed_one": "Includes {{count}} person without a name, with their own folder.",
+      "unnamed_other": "Includes {{count}} people without a name, each with their own folder.",
+      "unidentified": "Unidentified photos ({{photos}}) go in a separate folder, “Unidentified”."
     },
     "toCheck": {
       "title_one": "{{count, number}} face is still to check",

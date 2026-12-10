@@ -74,7 +74,8 @@ export function hasSomethingToMake(choices: Pick<ShareChoices, "folders" | "coll
 export type PreviewText =
   /** Nobody has a confirmed photo yet (or the one person chosen has none). */
   | { kind: "none"; name: string | null }
-  | { kind: "people"; people: number; photos: number }
+  /** `people` are the ones on the list; the backend gives unnamed people ids below -1 and "unidentified" -1. */
+  | { kind: "people"; people: number; photos: number; unnamed: number; unidentifiedPhotos: number }
   | { kind: "person"; name: string; photos: number };
 
 export function describePreview(
@@ -83,7 +84,10 @@ export function describePreview(
 ): PreviewText {
   if (preview.photoCount === 0 || preview.people.length === 0) return { kind: "none", name: person?.name ?? null };
   if (person) return { kind: "person", name: person.name, photos: preview.photoCount };
-  return { kind: "people", people: preview.people.length, photos: preview.photoCount };
+  const named = preview.people.filter((p) => p.personId >= 0).length;
+  const unnamed = preview.people.filter((p) => p.personId < -1).length;
+  const unidentifiedPhotos = preview.people.find((p) => p.personId === -1)?.photoCount ?? 0;
+  return { kind: "people", people: named, photos: preview.photoCount, unnamed, unidentifiedPhotos };
 }
 
 /** The last path segment, for a short label; the full path goes in a tooltip. */

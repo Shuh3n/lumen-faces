@@ -107,6 +107,27 @@ describe("describePreview", () => {
       kind: "people",
       people: 48,
       photos: 1230,
+      unnamed: 0,
+      unidentifiedPhotos: 0,
+    });
+  });
+
+  it("counts unnamed people and the unidentified folder apart from the people on the list", () => {
+    const preview = {
+      people: [
+        ...people(3),
+        { personId: -2, name: "Persona A", photoCount: 9 },
+        { personId: -3, name: "Persona B", photoCount: 5 },
+        { personId: -1, name: "Sin identificar", photoCount: 17 },
+      ],
+      photoCount: 15 + 9 + 5 + 17,
+    };
+    expect(describePreview(preview, null)).toEqual({
+      kind: "people",
+      people: 3,
+      photos: 46,
+      unnamed: 2,
+      unidentifiedPhotos: 17,
     });
   });
 
