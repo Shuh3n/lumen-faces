@@ -1,6 +1,7 @@
 //! One module per command; `run` dispatches.
 
 mod enroll;
+mod export;
 mod init;
 mod matching;
 mod people;
@@ -40,6 +41,7 @@ pub fn run(cli: Cli) -> Result<ExitCode> {
         Command::Match(args) => matching::run(&args),
         Command::Status { project } => status::run(&project),
         Command::People { project } => people::run(&project),
+        Command::Export(args) => export::run(&args),
     }
 }
 

@@ -46,6 +46,9 @@ pub enum Command {
         /// Project folder.
         project: PathBuf,
     },
+    /// Give every person their photos: folders (hardlinks), collages, zips.
+    /// Resumable: running it again continues an interrupted export.
+    Export(ExportArgs),
 }
 
 #[derive(Subcommand, Debug)]
@@ -151,6 +154,46 @@ pub struct ProcessArgs {
     pub engine: EngineArgs,
 }
 
+/// Collage sheet format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum LayoutArg {
+    /// Landscape A4 at 300 dpi, 3 x 3 photos per sheet.
+    A4,
+    /// Portrait 1080 x 1920 phone screen, 2 x 4 photos per sheet.
+    Phone,
+}
+
+#[derive(Args, Debug)]
+pub struct ExportArgs {
+    /// Project folder.
+    pub project: PathBuf,
+    /// Output folder (created if missing).
+    #[arg(long)]
+    pub out: PathBuf,
+    /// One folder per person with the original photos (hardlinks when
+    /// possible). This is the default when no output kind is given.
+    #[arg(long)]
+    pub folders: bool,
+    /// Collage sheets per person, in `Collages/`.
+    #[arg(long)]
+    pub collages: bool,
+    /// One zip per person (split by `--zip-max-mb`), in `Zips/`.
+    #[arg(long)]
+    pub zips: bool,
+    /// Collage sheet format.
+    #[arg(long, value_enum, default_value = "a4")]
+    pub collage_layout: LayoutArg,
+    /// Split zips so none exceeds this many MB (e.g. 25 for email).
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+    pub zip_max_mb: Option<u64>,
+    /// Export only this person (exact name, case-insensitive).
+    #[arg(long)]
+    pub person: Option<String>,
+    /// Event name printed on collages (default: the project folder name).
+    #[arg(long)]
+    pub event: Option<String>,
+}
+
 #[derive(Args, Debug)]
 pub struct MatchArgs {
     /// Project folder.
@@ -198,6 +241,51 @@ mod tests {
                 command: RootCommand::Remap { id: 2, .. }
             }
         ));
+    }
+
+    #[test]
+    fn export_defaults_and_flags() {
+        let cli = Cli::try_parse_from(["lumen", "export", "p", "--out", "o"]).expect("parse");
+        let Command::Export(args) = cli.command else {
+            panic!("expected export");
+        };
+        assert!(!args.folders && !args.collages && !args.zips);
+        assert_eq!(args.collage_layout, LayoutArg::A4);
+        assert_eq!(args.zip_max_mb, None);
+
+        let cli = Cli::try_parse_from([
+            "lumen",
+            "export",
+            "p",
+            "--out",
+            "o",
+            "--folders",
+            "--collages",
+            "--zips",
+            "--collage-layout",
+            "phone",
+            "--zip-max-mb",
+            "25",
+            "--person",
+            "Ana Perez",
+        ])
+        .expect("parse");
+        let Command::Export(args) = cli.command else {
+            panic!("expected export");
+        };
+        assert!(args.folders && args.collages && args.zips);
+        assert_eq!(args.collage_layout, LayoutArg::Phone);
+        assert_eq!(args.zip_max_mb, Some(25));
+        assert_eq!(args.person.as_deref(), Some("Ana Perez"));
+    }
+
+    #[test]
+    fn export_requires_an_output_folder_and_a_positive_zip_limit() {
+        assert!(Cli::try_parse_from(["lumen", "export", "p"]).is_err());
+        assert!(
+            Cli::try_parse_from(["lumen", "export", "p", "--out", "o", "--zip-max-mb", "0"])
+                .is_err()
+        );
     }
 
     #[cfg(not(feature = "test-engine"))]

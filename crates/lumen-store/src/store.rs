@@ -183,14 +183,14 @@ pub struct FaceRecord {
 
 // ---------------------------------------------------------------- helpers
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 /// Lets domain-level decode failures travel through rusqlite row closures.
-fn conv(e: &StoreError) -> rusqlite::Error {
+pub(crate) fn conv(e: &StoreError) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(
         0,
         Type::Text,
@@ -265,7 +265,7 @@ fn embedding_from_blob(blob: &[u8]) -> Result<Embedding, StoreError> {
         .map_err(|e| backend(format!("corrupt embedding: {e}")))
 }
 
-fn to_i64(n: usize) -> i64 {
+pub(crate) fn to_i64(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
@@ -546,7 +546,7 @@ impl SqliteStore {
     }
 
     /// Runs `f` on the connection (reads).
-    fn read<T>(
+    pub(crate) fn read<T>(
         &self,
         f: impl FnOnce(&Connection) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
@@ -556,7 +556,7 @@ impl SqliteStore {
 
     /// Runs `f` inside one `IMMEDIATE` transaction; commits on `Ok`, rolls
     /// back on `Err`.
-    fn write<T>(
+    pub(crate) fn write<T>(
         &self,
         f: impl FnOnce(&Transaction<'_>) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {

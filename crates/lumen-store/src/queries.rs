@@ -167,3 +167,44 @@ pub(crate) const PERSON_PHOTO_COUNTS: &str = "SELECT p.id, p.name, p.group_label
        (SELECT COUNT(DISTINCT f.photo_id) FROM assignments a JOIN faces f ON f.id = a.face_id
          WHERE a.person_id = p.id AND a.source = 'manual')
      FROM people p ORDER BY p.id";
+
+// ---- export
+pub(crate) const EXPORT_PHOTOS_OF_PERSON: &str =
+    "SELECT DISTINCT p.id, p.content_key, p.root_id, p.rel_path
+     FROM photos p
+     JOIN faces f ON f.photo_id = p.id
+     JOIN assignments a ON a.face_id = f.id
+     WHERE a.person_id = ?1 AND a.source IN ('auto', 'manual')
+     ORDER BY p.id";
+pub(crate) const EXPORT_RUN_OPEN: &str =
+    "SELECT id, out_dir, options, created_at, finished_at FROM export_runs
+     WHERE out_dir = ?1 AND options = ?2 AND finished_at IS NULL ORDER BY id DESC LIMIT 1";
+pub(crate) const EXPORT_RUN_GET: &str =
+    "SELECT id, out_dir, options, created_at, finished_at FROM export_runs WHERE id = ?1";
+pub(crate) const EXPORT_RUNS_SUPERSEDE: &str =
+    "UPDATE export_runs SET finished_at = ?2 WHERE out_dir = ?1 AND finished_at IS NULL";
+pub(crate) const EXPORT_RUN_INSERT: &str =
+    "INSERT INTO export_runs(out_dir, options, created_at) VALUES (?1, ?2, ?3)";
+pub(crate) const EXPORT_RUN_FINISH: &str =
+    "UPDATE export_runs SET finished_at = ?2 WHERE id = ?1 AND finished_at IS NULL";
+pub(crate) const EXPORT_ITEM_INSERT: &str =
+    "INSERT INTO export_items(run_id, person_id, kind, seq, target_path, payload, fingerprint, status)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)";
+pub(crate) const EXPORT_PREVIOUS_FINGERPRINT: &str =
+    "SELECT i.fingerprint FROM export_items i JOIN export_runs r ON r.id = i.run_id
+     WHERE r.out_dir = ?1 AND i.target_path = ?2 AND i.status = 'done'
+     ORDER BY i.id DESC LIMIT 1";
+pub(crate) const EXPORT_ITEMS_PENDING: &str =
+    "SELECT id, run_id, person_id, kind, seq, target_path, payload, fingerprint, status, attempts, error
+     FROM export_items WHERE run_id = ?1 AND status = 'pending' AND id > ?2 ORDER BY id LIMIT ?3";
+pub(crate) const EXPORT_ITEMS_ALL: &str =
+    "SELECT id, run_id, person_id, kind, seq, target_path, payload, fingerprint, status, attempts, error
+     FROM export_items WHERE run_id = ?1 ORDER BY id";
+pub(crate) const EXPORT_ITEM_DONE: &str =
+    "UPDATE export_items SET status = 'done', error = NULL WHERE id = ?1 AND status = 'pending'";
+pub(crate) const EXPORT_ITEM_FAILED: &str =
+    "UPDATE export_items SET status = 'failed', attempts = attempts + 1, error = ?2
+     WHERE id = ?1 AND status = 'pending'";
+pub(crate) const EXPORT_ITEMS_RETRY: &str = "UPDATE export_items SET status = 'pending' WHERE run_id = ?1 AND status = 'failed' AND attempts < ?2";
+pub(crate) const EXPORT_COUNTS: &str =
+    "SELECT status, COUNT(*) FROM export_items WHERE run_id = ?1 GROUP BY status";

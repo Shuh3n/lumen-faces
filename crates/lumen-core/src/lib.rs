@@ -4,6 +4,7 @@
 pub mod calibration;
 pub mod content_key;
 pub mod enrollment;
+pub mod export;
 pub mod face;
 pub mod ids;
 pub mod matching;

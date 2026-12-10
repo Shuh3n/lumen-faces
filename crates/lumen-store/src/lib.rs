@@ -4,6 +4,7 @@
 mod backup;
 mod codec;
 mod error;
+mod export;
 mod lock;
 mod project;
 mod queries;

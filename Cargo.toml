@@ -1,3 +1,22 @@
 [workspace]
 resolver = "3"
-members = ["spikes/m0-engine", "crates/lumen-core", "crates/lumen-store", "crates/lumen-engine", "crates/lumen-ingest", "crates/lumen-cli", "src-tauri"]
+members = ["spikes/m0-engine", "crates/lumen-core", "crates/lumen-store", "crates/lumen-engine", "crates/lumen-ingest", "crates/lumen-export", "crates/lumen-cli", "src-tauri"]
+
+# Image work (JPEG codec, resizing, font rasterizing) is far too slow unoptimized;
+# this keeps the export tests and the chaos test quick in the dev profile.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.fast_image_resize]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.jpeg-decoder]
+opt-level = 3
+[profile.dev.package.ab_glyph]
+opt-level = 3
+[profile.dev.package.ab_glyph_rasterizer]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
+[profile.dev.package.lumen-export]
+opt-level = 2

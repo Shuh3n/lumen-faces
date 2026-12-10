@@ -19,12 +19,12 @@ use crate::engine::{build_engine, default_decode_threads};
 use crate::progress::ConsoleSink;
 
 /// Exit code when the run was stopped before the queue was empty.
-const EXIT_INTERRUPTED: u8 = 130;
+pub(super) const EXIT_INTERRUPTED: u8 = 130;
 const BACKUP_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
 /// First Ctrl+C asks the runner to drain; the second exits at once (safe: the
 /// database is crash-consistent, which is what the chaos test proves).
-fn install_ctrl_c(control: RunControl) -> Result<()> {
+pub(super) fn install_ctrl_c(control: RunControl) -> Result<()> {
     let presses = AtomicUsize::new(0);
     ctrlc::set_handler(move || {
         if presses.fetch_add(1, Ordering::SeqCst) == 0 {

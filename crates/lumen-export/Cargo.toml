@@ -1,0 +1,22 @@
+[package]
+name = "lumen-export"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Lumen Faces export adapter: per-person folders (hardlinks), collages and zips, resumable"
+
+[dependencies]
+lumen-core = { path = "../lumen-core" }
+lumen-engine = { path = "../lumen-engine" }
+ab_glyph = "0.2"
+blake3 = "1"
+crc32fast = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+thiserror = "2"
+
+[dev-dependencies]
+lumen-core = { path = "../lumen-core", features = ["testing"] }
+lumen-store = { path = "../lumen-store" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+tempfile = "3"
+zip = { version = "9", default-features = false }

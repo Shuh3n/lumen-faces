@@ -19,6 +19,7 @@ lumen-core = { path = "../lumen-core" }
 lumen-store = { path = "../lumen-store" }
 lumen-engine = { path = "../lumen-engine" }
 lumen-ingest = { path = "../lumen-ingest" }
+lumen-export = { path = "../lumen-export" }
 anyhow = "1"
 blake3 = "1"
 clap = { version = "4", features = ["derive"] }
