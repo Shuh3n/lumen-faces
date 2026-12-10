@@ -3,14 +3,18 @@
 //!
 //! ```sh
 //! cargo run --release -p lumen-engine --example similarity -- --dir testdata/private/inbox
+//! cargo run --release -p lumen-engine --example similarity -- --dir testdata/private/inbox --all-faces
 //! ```
+//!
+//! `--all-faces` compares every good-quality face of every photo instead of only the largest
+//! one, so group photos show which of their faces joined which group.
 //!
 //! Prints only geometry, scores and cosine similarities: never embeddings or pixels.
 
 use std::path::{Path, PathBuf};
 
 use clap::{Parser, ValueEnum};
-use lumen_core::face::AnalyzedFace;
+use lumen_core::face::{AnalyzedFace, FaceQuality};
 use lumen_core::ports::FaceEngine;
 use lumen_engine::{EngineConfig, ExecutionTarget, FastPhotoDecoder, OnnxFaceEngine, Recognizer};
 
@@ -43,6 +47,28 @@ struct Args {
     /// Similarity thresholds used to group photos (single linkage).
     #[arg(long, value_delimiter = ',', default_values_t = vec![0.45, 0.30])]
     thresholds: Vec<f32>,
+    /// Compare every good-quality face, not only the largest one per photo.
+    #[arg(long)]
+    all_faces: bool,
+}
+
+/// One face of one photo, labelled `<photo><letter>` (letters left to right).
+struct Entry {
+    label: String,
+    photo: usize,
+    face: AnalyzedFace,
+}
+
+fn horizontal(face: &AnalyzedFace, width: u32) -> &'static str {
+    let b = face.detection.bbox;
+    let cx = (b.x + b.width / 2.0) / width as f32;
+    if cx < 0.36 {
+        "left"
+    } else if cx > 0.64 {
+        "right"
+    } else {
+        "center"
+    }
 }
 
 fn photos(dir: &Path) -> Vec<PathBuf> {
@@ -90,7 +116,7 @@ fn groups(n: usize, sim: &[Vec<Option<f32>>], t: f32) -> Vec<Vec<usize>> {
     let mut out: Vec<Vec<usize>> = Vec::new();
     for i in 0..n {
         if sim[i].iter().all(Option::is_none) && n > 1 {
-            continue; // no face in this photo
+            continue; // nothing to compare (no face)
         }
         let r = find(&mut parent, i);
         match out.iter_mut().find(|g| find(&mut parent, g[0]) == r) {
@@ -132,83 +158,103 @@ fn main() {
     let decoder = FastPhotoDecoder::new(|_| None);
 
     let files = photos(&args.dir);
-    let names: Vec<String> = files
+    let stems: Vec<String> = files
         .iter()
-        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();
-    let mut main_faces: Vec<Option<AnalyzedFace>> = Vec::new();
+    let mut entries: Vec<Entry> = Vec::new();
 
-    println!("\n== detection ==");
-    for (path, name) in files.iter().zip(&names) {
+    println!("
+== detection ==");
+    for (photo, (path, stem)) in files.iter().zip(&stems).enumerate() {
         let img = match decoder.decode_path(path) {
             Ok(img) => img,
             Err(e) => {
-                println!("{name:>8}: decode failed: {e}");
-                main_faces.push(None);
+                println!("{stem:>6}: decode failed: {e}");
                 continue;
             }
         };
-        let faces = engine.analyze(&img).expect("analyze");
-        let main = largest(&faces).cloned();
-        let detail: Vec<String> = faces
-            .iter()
-            .map(|f| {
-                format!(
-                    "{:.0}px s={:.2} {:?}",
-                    f.detection.bbox.shorter_side(),
-                    f.detection.score,
-                    f.quality
-                )
-            })
-            .collect();
+        let mut faces = engine.analyze(&img).expect("analyze");
+        faces.sort_by(|a, b| a.detection.bbox.x.total_cmp(&b.detection.bbox.x));
+        let main = largest(&faces).map(|f| f.detection.bbox.x);
+        let mut detail = Vec::new();
+        for (k, f) in faces.into_iter().enumerate() {
+            let label = format!("{stem}{}", (b'a' + k as u8) as char);
+            detail.push(format!(
+                "{label} {} {:.0}px s={:.2} {:?}",
+                horizontal(&f, img.width),
+                f.detection.bbox.shorter_side(),
+                f.detection.score,
+                f.quality
+            ));
+            let keep = if args.all_faces {
+                f.quality == FaceQuality::Good
+            } else {
+                Some(f.detection.bbox.x) == main
+            };
+            if keep {
+                entries.push(Entry { label, photo, face: f });
+            }
+        }
         println!(
-            "{name:>8}: {}x{} faces={} [{}]",
+            "{stem:>6}: {}x{} faces={} [{}]",
             img.width,
             img.height,
-            faces.len(),
+            detail.len(),
             detail.join(", ")
         );
-        main_faces.push(main);
     }
 
-    let n = files.len();
+    let n = entries.len();
     let mut sim = vec![vec![None; n]; n];
     for i in 0..n {
         for j in 0..n {
-            if i == j {
+            // Two faces of the same photo are never the same person.
+            if i == j || entries[i].photo == entries[j].photo {
                 continue;
             }
-            if let (Some(a), Some(b)) = (&main_faces[i], &main_faces[j]) {
-                sim[i][j] = a.embedding.cosine(&b.embedding).ok();
-            }
+            sim[i][j] = entries[i].face.embedding.cosine(&entries[j].face.embedding).ok();
         }
     }
 
-    println!("\n== similarity of the largest face (cosine) ==");
-    print!("{:>8}", "");
-    for name in &names {
-        print!("{:>7}", name.trim_end_matches(".jpg"));
-    }
-    println!();
-    for i in 0..n {
-        print!("{:>8}", names[i].trim_end_matches(".jpg"));
-        for j in 0..n {
-            match sim[i][j] {
-                _ if i == j => print!("{:>7}", "-"),
-                Some(s) => print!("{s:>7.2}"),
-                None => print!("{:>7}", "·"),
+    if args.all_faces {
+        println!("
+== best match of each face in another photo ==");
+        for i in 0..n {
+            let best = (0..n)
+                .filter_map(|j| sim[i][j].map(|s| (j, s)))
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            match best {
+                Some((j, s)) => println!("{:>6} -> {:<6} {s:.2}", entries[i].label, entries[j].label),
+                None => println!("{:>6} -> (none)", entries[i].label),
             }
         }
+    } else {
+        println!("
+== similarity of the largest face (cosine) ==");
+        print!("{:>6}", "");
+        for e in &entries {
+            print!("{:>7}", e.label);
+        }
         println!();
+        for i in 0..n {
+            print!("{:>6}", entries[i].label);
+            for j in 0..n {
+                match sim[i][j] {
+                    _ if i == j => print!("{:>7}", "-"),
+                    Some(s) => print!("{s:>7.2}"),
+                    None => print!("{:>7}", "·"),
+                }
+            }
+            println!();
+        }
     }
 
     for t in &args.thresholds {
-        println!("\n== groups at >= {t:.2} ==");
+        println!("
+== groups at >= {t:.2} ==");
         for g in groups(n, &sim, *t) {
-            let members: Vec<&str> = g
-                .iter()
-                .map(|&i| names[i].trim_end_matches(".jpg"))
-                .collect();
+            let members: Vec<&str> = g.iter().map(|&i| entries[i].label.as_str()).collect();
             println!("  [{}]", members.join(", "));
         }
     }
