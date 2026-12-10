@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import type { UnnamedPersonDto } from "../../api";
 import { ErrorBanner } from "../../components/error-banner";
+import { AnimatedList, Reveal } from "../../components/motion";
 import { Thumb } from "../../components/thumb";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
@@ -76,32 +77,39 @@ export function UnnamedPeopleSection({
         <h3 id="unnamed-heading" className="text-lg font-bold">
           {people.length === 0 && !loading && !loadFailed ? t("results.unnamed.headingUnidentified") : t("results.unnamed.heading")}
         </h3>
-        {people.length > 0 && <p>{t("results.unnamed.explain")}</p>}
+        <Reveal show={people.length > 0}>
+          <p>{t("results.unnamed.explain")}</p>
+        </Reveal>
       </div>
 
-      {loading && empty && (
+      <Reveal show={loading && empty}>
         <p className="flex items-center gap-2 font-semibold" role="status">
           <Spinner className="size-5" />
           {t("results.unnamed.loading")}
         </p>
-      )}
+      </Reveal>
 
-      {loadFailed && empty && (
+      <Reveal show={loadFailed && empty}>
         <ErrorBanner
           error={{ code: "unnamed_people", message: t("results.unnamed.loadError") }}
           actionLabel={onRetryLoad ? t("common.retry") : undefined}
           onAction={onRetryLoad}
         />
-      )}
+      </Reveal>
 
-      {error && <ErrorBanner error={error} onDismiss={onDismissError} />}
+      <Reveal show={Boolean(error)}>{error && <ErrorBanner error={error} onDismiss={onDismissError} />}</Reveal>
 
-      {people.length > 0 && (
-        <ul aria-label={t("results.unnamed.listLabel")} className="grid gap-3 sm:grid-cols-2">
-          {people.map((person) => {
+      <AnimatedList
+        aria-label={t("results.unnamed.listLabel")}
+        className="grid gap-3 sm:grid-cols-2"
+        itemClassName="space-y-3 rounded-lg border-2 border-border bg-surface p-3 shadow-card"
+        layout="tile"
+        items={people}
+        keyOf={(person) => person.key}
+        renderItem={(person) => {
             const label = t("results.unnamed.person", { letter: person.letter });
             return (
-              <li key={person.key} className="space-y-3 rounded-lg border-2 border-border bg-surface p-3 shadow-card">
+              <>
                 <div className="flex items-center gap-4">
                   <Thumb
                     kind="face"
@@ -142,13 +150,12 @@ export function UnnamedPeopleSection({
                     {t("results.unnamed.giveName")}
                   </Button>
                 )}
-              </li>
+              </>
             );
-          })}
-        </ul>
-      )}
+          }}
+      />
 
-      {unidentifiedPhotos > 0 && (
+      <Reveal show={unidentifiedPhotos > 0}>
         <div className="space-y-1 rounded-md bg-sunken p-4">
           <p className="flex items-center gap-2 font-semibold [&_svg]:size-6">
             <HelpCircle aria-hidden />
@@ -156,7 +163,7 @@ export function UnnamedPeopleSection({
           </p>
           <p className="text-muted">{t("results.unnamed.unidentifiedHelp")}</p>
         </div>
-      )}
+      </Reveal>
     </section>
   );
 }
@@ -176,12 +183,14 @@ export function NamedConfirmation({
   const { t } = useTranslation();
   return (
     <div ref={ref} role="status" tabIndex={-1} className="rounded-md outline-offset-2">
-      {confirmation && (
-        // The wrapper is the live region; a second one inside would be read twice.
-        <Callout tone="success" role={undefined} title={t("results.unnamed.added", { name: confirmation.name, count: confirmation.photoCount })}>
-          {t("results.unnamed.addedHelp")}
-        </Callout>
-      )}
+      {/* The wrapper is the live region; a second one inside would be read twice. */}
+      <Reveal show={Boolean(confirmation)}>
+        {confirmation && (
+          <Callout tone="success" role={undefined} title={t("results.unnamed.added", { name: confirmation.name, count: confirmation.photoCount })}>
+            {t("results.unnamed.addedHelp")}
+          </Callout>
+        )}
+      </Reveal>
     </div>
   );
 }

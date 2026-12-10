@@ -13,12 +13,12 @@ export interface PresenceEntry<T> {
 function reconcile<T>(
   previous: readonly PresenceEntry<T>[],
   items: readonly T[],
-  keyOf: (item: T) => string,
+  keyOf: (item: T) => string | number,
   animate: boolean,
 ): PresenceEntry<T>[] {
   const before = new Map(previous.map((entry) => [entry.key, entry]));
   const current: PresenceEntry<T>[] = items.map((item) => {
-    const key = keyOf(item);
+    const key = String(keyOf(item));
     const known = before.get(key);
     let phase: PresencePhase;
     if (!known) phase = animate ? "enter" : "idle";
@@ -47,9 +47,9 @@ function same<T>(a: readonly PresenceEntry<T>[], b: readonly PresenceEntry<T>[])
  * Timers instead of `animationend`: the event never fires in jsdom nor when motion is reduced, and a
  * missed event would leave a ghost item on screen. With reduced motion everything is instant.
  */
-export function usePresenceItems<T>(items: readonly T[], keyOf: (item: T) => string): PresenceEntry<T>[] {
+export function usePresenceItems<T>(items: readonly T[], keyOf: (item: T) => string | number): PresenceEntry<T>[] {
   const [entries, setEntries] = useState<PresenceEntry<T>[]>(() =>
-    items.map((item) => ({ key: keyOf(item), item, phase: "idle" as const })),
+    items.map((item) => ({ key: String(keyOf(item)), item, phase: "idle" as const })),
   );
   const next = reconcile(entries, items, keyOf, motionEnabled());
   if (!same(next, entries)) setEntries(next);

@@ -70,9 +70,10 @@ export function AnimatedList<T>({
   itemClassName,
   gap,
   layout = "collapse",
+  "aria-label": ariaLabel,
 }: {
   items: readonly T[];
-  keyOf: (item: T) => string;
+  keyOf: (item: T) => string | number;
   renderItem: (item: T, index: number) => ReactNode;
   as?: ElementType;
   itemAs?: ElementType;
@@ -81,12 +82,13 @@ export function AnimatedList<T>({
   /** Any CSS length: the space between items. Leave out for grids, which have their own `gap-*`. */
   gap?: string;
   layout?: "collapse" | "tile";
+  "aria-label"?: string;
 }) {
   const entries = usePresenceItems(items, keyOf);
   const collapsing = layout === "collapse" && gap;
   if (entries.length === 0) return null;
   return (
-    <Tag className={className} style={collapsing ? { marginBottom: `calc(-1 * ${gap})` } : undefined}>
+    <Tag aria-label={ariaLabel} className={className} style={collapsing ? { marginBottom: `calc(-1 * ${gap})` } : undefined}>
       {entries.map((entry, index) => (
         <MotionItem
           key={entry.key}

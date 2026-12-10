@@ -21,7 +21,7 @@ export function RootList({ roots, disabled, onRemap }: RootListProps) {
       <AnimatedList
         className="divide-y divide-border rounded-md border border-border"
         items={roots}
-        keyOf={(root) => String(root.id)}
+        keyOf={(root) => root.id}
         renderItem={(root) => (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
             <FolderOpen className="size-6 shrink-0 text-primary" aria-hidden />

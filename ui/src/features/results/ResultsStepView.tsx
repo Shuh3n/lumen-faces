@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { JobKind } from "../../api";
 import { BusyNote } from "../../components/busy-note";
 import { ErrorBanner } from "../../components/error-banner";
+import { Reveal } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/spinner";
 import type { UserError } from "../../lib/errors";
@@ -57,24 +58,26 @@ export function ResultsStepView({
         <p>{t("results.explain")}</p>
       </div>
 
-      {error && (
-        <ErrorBanner
-          error={error}
-          actionLabel={error.code === "busy" ? undefined : t("common.retry")}
-          onAction={onUpdate}
-          onDismiss={onDismissError}
-        />
-      )}
+      <Reveal show={Boolean(error)}>
+        {error && (
+          <ErrorBanner
+            error={error}
+            actionLabel={error.code === "busy" ? undefined : t("common.retry")}
+            onAction={onUpdate}
+            onDismiss={onDismissError}
+          />
+        )}
+      </Reveal>
 
-      {matching && (
+      <Reveal show={matching}>
         <p className="flex items-center gap-2 font-semibold" role="status">
           <Spinner className="size-5" />
           {t("results.matching")}
         </p>
-      )}
+      </Reveal>
 
       {results ? (
-        <dl className="grid gap-3 sm:grid-cols-3">
+        <dl className="animate-fade grid gap-3 sm:grid-cols-3">
           <Stat
             tone="success"
             icon={<CheckCircle2 aria-hidden />}
@@ -103,9 +106,9 @@ export function ResultsStepView({
         )
       )}
 
-      {results && peopleCount > 0 && (
-        <div className="space-y-2">
-          {results.review > 0 ? (
+      <Reveal show={Boolean(results) && peopleCount > 0}>
+        <div className="animate-fade space-y-2">
+          {results && results.review > 0 ? (
             <>
               <Button variant="primary" size="lg" onClick={onReview} disabled={matching}>
                 <SearchCheck aria-hidden />
@@ -130,16 +133,16 @@ export function ResultsStepView({
             </>
           )}
         </div>
-      )}
+      </Reveal>
 
       {results && unnamed}
 
-      {results && peopleCount > 0 && (
-        // Sharing what is ready never has to wait for the doubtful faces: it is the main button
-        // once everything is checked, and a quieter way forward before that.
+      {/* Sharing what is ready never has to wait for the doubtful faces: it is the main button
+          once everything is checked, and a quieter way forward before that. */}
+      <Reveal show={Boolean(results) && peopleCount > 0}>
         <Button
           size="lg"
-          variant={results.review === 0 ? "primary" : "secondary"}
+          variant={results && results.review === 0 ? "primary" : "secondary"}
           onClick={onNext}
           disabled={matching}
           className="w-full sm:w-auto"
@@ -147,7 +150,7 @@ export function ResultsStepView({
           {t("steps.next.share")}
           <ArrowRight aria-hidden />
         </Button>
-      )}
+      </Reveal>
 
       <div className="space-y-2">
         {/* Matching runs by itself after every search; this is only for after changing people. */}
@@ -156,7 +159,9 @@ export function ResultsStepView({
           {t("results.update")}
         </Button>
         <p className="text-muted">{t("results.updateHelp")}</p>
-        {busy && <BusyNote job={busyJob} />}
+        <Reveal show={busy}>
+          <BusyNote job={busyJob} />
+        </Reveal>
       </div>
     </div>
   );

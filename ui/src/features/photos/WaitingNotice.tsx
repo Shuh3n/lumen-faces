@@ -25,7 +25,7 @@ export function WaitingNotice({ waiting, onRemap, onLookAgain, disabled }: Waiti
       itemAs="div"
       gap="0.75rem"
       items={waiting}
-      keyOf={(root) => String(root.rootId)}
+      keyOf={(root) => root.rootId}
       renderItem={(root) => (
         <Callout
           tone="warn"
