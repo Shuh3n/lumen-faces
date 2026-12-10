@@ -23,13 +23,15 @@ export function DialogContent({
         className="fixed inset-0 z-40 bg-black/55 motion-overlay" />
       <DialogPrimitive.Content
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 w-[min(92vw,34rem)] max-h-[90vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto",
-          "motion-dialog rounded-lg border border-border bg-surface p-6 shadow-card sm:p-8",
+          "fixed top-1/2 left-1/2 z-50 w-[min(92vw,34rem)] -translate-x-1/2 -translate-y-1/2",
+          "motion-dialog rounded-lg border border-border bg-surface shadow-card",
           className,
         )}
         {...props}
       >
-        {children}
+        {/* The scroll area is inside the frame and padded, so a focus ring on an edge element (the
+            first one gets focus while the dialog is still scaling in) is never clipped. */}
+        <div className="max-h-[90vh] overflow-y-auto rounded-lg p-6 sm:p-8">{children}</div>
         {closeLabel && (
           <DialogPrimitive.Close
             aria-label={closeLabel}
