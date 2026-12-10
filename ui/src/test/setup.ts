@@ -1,9 +1,13 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 
 import "../i18n";
+
+// Lazy screens load their chunks on first render, which can take over the 1 s default when the
+// whole suite runs in parallel (CI, a busy PC). Waiting longer only costs time when it fails.
+configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();
