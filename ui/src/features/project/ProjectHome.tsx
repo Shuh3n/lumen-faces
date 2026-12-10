@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type ProjectSummary } from "../../api";
 import { AppHeader } from "../../components/app-header";
+import { ScreenLoading } from "../../components/screen-loading";
 import { Callout } from "../../components/ui/callout";
 import { toUserError, type UserError } from "../../lib/errors";
 import { scrollBehavior } from "../../lib/use-focus";
@@ -11,13 +12,15 @@ import { useJobStore } from "../../state/job-store";
 import { refreshSummary, setOpenProject, useLastExport } from "../../state/queries";
 import { useShareStore } from "../../state/share-store";
 import { hasProblems } from "../people/feedback";
-import { PeopleStep } from "../people/PeopleStep";
-import { PhotosStep } from "../photos/PhotosStep";
-import { ResultsStep } from "../results/ResultsStep";
-import { ShareStep } from "../share/ShareStep";
 import { RecoveryNotice } from "./RecoveryNotice";
 import { StepCard } from "./StepCard";
 import { deriveSteps, type StepId, STEP_ORDER, type StepStatus, stepIsWorking } from "./steps";
+
+// Each step's panel loads when its card is first opened.
+const PeopleStep = lazy(() => import("../people/PeopleStep").then((m) => ({ default: m.PeopleStep })));
+const PhotosStep = lazy(() => import("../photos/PhotosStep").then((m) => ({ default: m.PhotosStep })));
+const ResultsStep = lazy(() => import("../results/ResultsStep").then((m) => ({ default: m.ResultsStep })));
+const ShareStep = lazy(() => import("../share/ShareStep").then((m) => ({ default: m.ShareStep })));
 
 interface ProjectHomeProps {
   summary: ProjectSummary;
@@ -173,20 +176,22 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
             expanded={expanded === id}
             onToggle={() => setChosen(expanded === id ? "none" : id)}
           >
-            {id === "people" && <PeopleStep peopleCount={summary.peopleCount} onNext={() => goTo("photos")} />}
-            {id === "photos" && (
-              <PhotosStep summary={summary} onGoToPeople={() => goTo("people")} onNext={() => goTo("results")} />
-            )}
-            {id === "results" && (
-              <ResultsStep
-                summary={summary}
-                photosReady={steps.photos === "done"}
-                onReview={onOpenReview}
-                onOpenPeople={onOpenPeople}
-                onNext={() => goTo("share")}
-              />
-            )}
-            {id === "share" && <ShareStep summary={summary} onReview={onOpenReview} />}
+            <Suspense fallback={<ScreenLoading compact />}>
+              {id === "people" && <PeopleStep peopleCount={summary.peopleCount} onNext={() => goTo("photos")} />}
+              {id === "photos" && (
+                <PhotosStep summary={summary} onGoToPeople={() => goTo("people")} onNext={() => goTo("results")} />
+              )}
+              {id === "results" && (
+                <ResultsStep
+                  summary={summary}
+                  photosReady={steps.photos === "done"}
+                  onReview={onOpenReview}
+                  onOpenPeople={onOpenPeople}
+                  onNext={() => goTo("share")}
+                />
+              )}
+              {id === "share" && <ShareStep summary={summary} onReview={onOpenReview} />}
+            </Suspense>
           </StepCard>
         ))}
       </main>

@@ -38,7 +38,7 @@ describe("ProjectHome hand-off", () => {
     // Photos is the current step; open People by hand, then hand off.
     await userEvent.click(screen.getByRole("button", { name: /People/ }));
     expect(screen.getByRole("button", { name: /People/ })).toHaveAttribute("aria-expanded", "true");
-    await userEvent.click(screen.getByRole("button", { name: "Next: choose the event photos" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Next: choose the event photos" }));
 
     expect(screen.getByRole("button", { name: /People/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("button", { name: /Photos/ })).toHaveAttribute("aria-expanded", "true");
@@ -55,7 +55,7 @@ describe("ProjectHome hand-off", () => {
     });
     // With nobody added, People is the current step: open Photos by hand.
     await userEvent.click(screen.getByRole("button", { name: /Photos/ }));
-    await userEvent.click(screen.getByRole("button", { name: "First, add the people" }));
+    await userEvent.click(await screen.findByRole("button", { name: "First, add the people" }));
     expect(screen.getByRole("button", { name: /People/ })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("heading", { name: /People/, level: 2 })).toHaveFocus();
   });
