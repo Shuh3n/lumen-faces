@@ -182,6 +182,8 @@ pub enum RecognizerChoice {
 pub struct EngineOptions {
     pub ep: Option<EnginePreference>,
     pub recognizer: Option<RecognizerChoice>,
+    /// Low-power mode: half the threads, so the computer stays usable meanwhile.
+    pub low_power: Option<bool>,
 }
 
 /// The engine a processing run is using, so a reloaded window can show it again.

@@ -54,6 +54,17 @@ pub(super) fn default_decode_threads(logical_cores: usize) -> usize {
     logical_cores.saturating_sub(1).max(1)
 }
 
+/// Decode threads for a run: the default, or half of it in low-power mode (the laptop stays
+/// usable while processing), at least 1.
+pub(super) fn decode_threads_for(logical_cores: usize, low_power: bool) -> usize {
+    let threads = default_decode_threads(logical_cores);
+    if low_power {
+        (threads / 2).max(1)
+    } else {
+        threads
+    }
+}
+
 // -------------------------------------------------------------------- scan
 
 pub(super) fn scan(inner: &Arc<Inner>, project: Arc<Project>) -> Vec<AppEvent> {
@@ -399,7 +410,10 @@ fn process_all(
         state: inner.run_state(),
     }));
 
-    let threads = default_decode_threads(thread::available_parallelism().map_or(1, usize::from));
+    let threads = decode_threads_for(
+        thread::available_parallelism().map_or(1, usize::from),
+        options.low_power.unwrap_or(false),
+    );
     let config = RunConfig {
         decode_threads: threads,
         channel_capacity: threads.max(8),
@@ -558,6 +572,15 @@ fn waiting_roots(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn low_power_halves_the_decode_threads_but_never_to_zero() {
+        assert_eq!(decode_threads_for(16, false), 15);
+        assert_eq!(decode_threads_for(16, true), 7);
+        assert_eq!(decode_threads_for(8, true), 3);
+        assert_eq!(decode_threads_for(2, true), 1);
+        assert_eq!(decode_threads_for(1, true), 1);
+    }
 
     #[test]
     fn decode_threads_leave_one_core_free_but_never_zero() {

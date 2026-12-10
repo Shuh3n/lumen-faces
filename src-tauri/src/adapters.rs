@@ -47,6 +47,10 @@ impl EngineFactory for OnnxEngineFactory {
         let mut config = EngineConfig::new(&dir);
         config.recognizer = recognizer(options.recognizer.unwrap_or_default());
         config.target = target(options.ep.unwrap_or_default());
+        if options.low_power.unwrap_or(false) {
+            let logical = std::thread::available_parallelism().map_or(2, usize::from);
+            config.cpu_threads = Some((logical / 2).max(1));
+        }
         if !dir.join(YUNET_FILE).is_file() || !dir.join(config.recognizer.file_name()).is_file() {
             eprintln!("lumen: model files missing in {}", dir.display());
             return Err(AppError::models_missing());

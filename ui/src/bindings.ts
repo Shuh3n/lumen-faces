@@ -195,6 +195,8 @@ export type EngineInfo = {
 export type EngineOptions = {
 	ep?: EnginePreference | null,
 	recognizer?: RecognizerChoice | null,
+	/**  Low-power mode: half the threads, so the computer stays usable meanwhile. */
+	lowPower?: boolean | null,
 };
 
 /**  Where the recognition models run. */
