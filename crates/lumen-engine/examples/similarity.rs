@@ -8,7 +8,8 @@
 //!
 //! `--export <dir>` then copies every photo into one folder per group (at the first threshold),
 //! named `<prefix> A`, `<prefix> B`, ... from the biggest group down: a photo with several
-//! people lands in each of their folders.
+//! people lands in each of their folders. A face seen only once, in a photo that already
+//! belongs to another group, opens no folder: its photo goes to the `--unmatched` folder.
 //!
 //! `--all-faces` compares every good-quality face of every photo instead of only the largest
 //! one, so group photos show which of their faces joined which group.
@@ -57,6 +58,12 @@ struct Args {
     /// Copy the photos into one folder per group under this directory.
     #[arg(long)]
     export: Option<PathBuf>,
+    /// Save the aligned 112x112 crop the recognizer sees, one PNG per face (debugging).
+    #[arg(long)]
+    crops: Option<PathBuf>,
+    /// Folder for photos whose extra faces matched no group (`--export`).
+    #[arg(long, default_value = "Unmatched")]
+    unmatched: String,
     /// Folder name prefix used by `--export`.
     #[arg(long, default_value = "Person")]
     prefix: String,
@@ -75,7 +82,14 @@ fn letters(mut i: usize) -> String {
     String::from_utf8(out).unwrap()
 }
 
-fn export(dir: &Path, prefix: &str, files: &[PathBuf], entries: &[Entry], groups: Vec<Vec<usize>>) {
+fn export(
+    dir: &Path,
+    prefix: &str,
+    unmatched: &str,
+    files: &[PathBuf],
+    entries: &[Entry],
+    groups: Vec<Vec<usize>>,
+) {
     let mut by_photo: Vec<Vec<usize>> = groups
         .into_iter()
         .map(|g| {
@@ -85,12 +99,35 @@ fn export(dir: &Path, prefix: &str, files: &[PathBuf], entries: &[Entry], groups
             photos
         })
         .collect();
+    // A face seen in a single photo that also holds someone else's group is a background or
+    // unrecognised face, not a new person: the app would leave it unassigned, not open a folder.
+    let shared = |photos: &Vec<usize>, all: &[Vec<usize>]| {
+        photos.len() == 1 && all.iter().filter(|o| o.contains(&photos[0])).count() > 1
+    };
+    let mut leftover: Vec<usize> = by_photo
+        .iter()
+        .filter(|p| shared(p, &by_photo))
+        .map(|p| p[0])
+        .collect();
+    leftover.sort_unstable();
+    leftover.dedup();
+    let all = by_photo.clone();
+    by_photo.retain(|p| !shared(p, &all));
     by_photo.sort_by_key(|photos| (std::cmp::Reverse(photos.len()), photos[0]));
+
     std::fs::create_dir_all(dir).expect("create export dir");
     println!("
 == exported to {} ==", dir.display());
-    for (k, photos) in by_photo.iter().enumerate() {
-        let folder = dir.join(format!("{prefix} {}", letters(k)));
+    let mut folders: Vec<(String, Vec<usize>)> = by_photo
+        .into_iter()
+        .enumerate()
+        .map(|(k, photos)| (format!("{prefix} {}", letters(k)), photos))
+        .collect();
+    if !leftover.is_empty() {
+        folders.push((unmatched.to_owned(), leftover));
+    }
+    for (name, photos) in &folders {
+        let folder = dir.join(name);
         std::fs::create_dir_all(&folder).expect("create folder");
         for &p in photos {
             let target = folder.join(files[p].file_name().unwrap());
@@ -102,7 +139,7 @@ fn export(dir: &Path, prefix: &str, files: &[PathBuf], entries: &[Entry], groups
             .iter()
             .map(|&p| files[p].file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
-        println!("  {prefix} {:<3} {:>2} photos: {}", letters(k), photos.len(), names.join(", "));
+        println!("  {name:<16} {:>2} photos: {}", photos.len(), names.join(", "));
     }
 }
 
@@ -234,6 +271,12 @@ fn main() {
         let mut detail = Vec::new();
         for (k, f) in faces.into_iter().enumerate() {
             let label = format!("{stem}{}", (b'a' + k as u8) as char);
+            if let Some(dir) = &args.crops {
+                std::fs::create_dir_all(dir).expect("create crops dir");
+                lumen_engine::align::align_face(&img, &f.detection.landmarks.0)
+                    .save(dir.join(format!("{label}.png")))
+                    .expect("save crop");
+            }
             detail.push(format!(
                 "{label} {} {:.0}px s={:.2} {:?}",
                 horizontal(&f, img.width),
@@ -314,6 +357,13 @@ fn main() {
     }
 
     if let (Some(dir), Some(t)) = (&args.export, args.thresholds.first()) {
-        export(dir, &args.prefix, &files, &entries, groups(n, &sim, *t));
+        export(
+            dir,
+            &args.prefix,
+            &args.unmatched,
+            &files,
+            &entries,
+            groups(n, &sim, *t),
+        );
     }
 }
