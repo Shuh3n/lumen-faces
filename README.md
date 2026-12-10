@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="Lumen Faces: find everyone in your event photos, privately, on your own PC. 100% offline, no AI training, open source." width="100%">
+</p>
+
 # Lumen Faces
 
 Sort event photos by person: offline, free, and open source.
