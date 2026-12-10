@@ -21,7 +21,7 @@ use crate::service::types::{
 };
 use crate::service::{
     AppError, AppEvent, AppService, EngineInfo, EngineOptions, EventSink, JobKind, MatchSummary,
-    ProjectSummary, RecentProject, RootInfo, RunStateDto,
+    ProjectSummary, RecentProject, RootInfo, RunStateDto, UpdateConsent, UpdateNotice,
 };
 
 /// Declares the wire name of each event payload (kebab-case, as in the spec).
@@ -359,6 +359,33 @@ async fn dismiss_recovery_notice(service: State<'_, AppService>) -> Result<(), A
     .await
 }
 
+/// What the person answered about checking for new versions (`unanswered` before the first answer).
+#[tauri::command]
+async fn update_consent(service: State<'_, AppService>) -> Result<UpdateConsent, AppError> {
+    blocking(&service, |s| Ok(s.update_consent())).await
+}
+
+/// Saves the answer: `true` checks for new versions at startup, `false` never does.
+#[tauri::command]
+async fn set_update_consent(service: State<'_, AppService>, enabled: bool) -> Result<(), AppError> {
+    blocking(&service, move |s| s.set_update_consent(enabled)).await
+}
+
+/// Looks for a newer version. Always succeeds: with no consent, no connection or nothing new, the
+/// answer is `null`.
+#[tauri::command]
+async fn check_for_update(
+    service: State<'_, AppService>,
+) -> Result<Option<UpdateNotice>, AppError> {
+    blocking(&service, |s| Ok(s.check_for_update())).await
+}
+
+/// Opens the download page in the browser. Takes no address: the page is fixed in Rust.
+#[tauri::command]
+async fn open_download_page(service: State<'_, AppService>) -> Result<(), AppError> {
+    blocking(&service, AppService::open_download_page).await
+}
+
 /// Answers a `lumen-thumb` request on a blocking thread: building a thumbnail decodes a photo.
 pub fn answer_thumbnail_request(
     app: AppHandle,
@@ -434,6 +461,10 @@ pub fn builder() -> Builder<tauri::Wry> {
             delete_person,
             save_diagnostics,
             dismiss_recovery_notice,
+            update_consent,
+            set_update_consent,
+            check_for_update,
+            open_download_page,
         ])
         .events(collect_events![
             ScanProgress,

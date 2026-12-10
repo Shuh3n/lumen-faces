@@ -31,9 +31,13 @@ specta = { version = "2.0.0-rc", features = ["derive"] }
 specta-typescript = "0.0.16"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+semver = "1"
+# Plain HTTPS GET for the optional update check. `native-tls` is Windows Schannel (the
+# system certificate store): no bundled root list and no extra crypto crates.
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Power", "Win32_Foundation", "Win32_UI_Shell"] }
 
 [dev-dependencies]
 lumen-core = { path = "../crates/lumen-core", features = ["testing"] }

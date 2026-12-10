@@ -21,6 +21,7 @@ mod support;
 pub mod thumbs;
 pub mod types;
 mod unnamed;
+pub mod update;
 
 #[cfg(test)]
 mod tests;
@@ -47,6 +48,9 @@ pub use opener::{FolderOpener, NoOpener};
 pub use types::{
     EngineInfo, EngineOptions, EnginePreference, JobKind, MatchSummary, ProjectSummary,
     RecentProject, RecognizerChoice, RecoveryNotice, RootInfo, RunStateDto,
+};
+pub use update::{
+    NoBrowser, NoReleases, ReleaseSource, UpdateConsent, UpdateDeps, UpdateNotice, UrlOpener,
 };
 
 use events::{ExportState, JobError, ProcessState};
@@ -98,6 +102,8 @@ pub struct Deps {
     pub app: AppInfo,
     /// The recent-projects JSON file.
     pub recent_file: PathBuf,
+    /// The optional update check: where releases are read, the browser, the saved answer.
+    pub updates: UpdateDeps,
     pub settings: Settings,
 }
 

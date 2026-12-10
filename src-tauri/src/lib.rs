@@ -9,10 +9,12 @@ use std::sync::Arc;
 
 use tauri::{Manager, WindowEvent};
 
-use crate::adapters::{OnnxEngineFactory, SystemFolderOpener, SystemKeepAwake};
+use crate::adapters::{
+    GithubReleases, OnnxEngineFactory, SystemBrowser, SystemFolderOpener, SystemKeepAwake,
+};
 use crate::ipc::TauriSink;
 use crate::service::lifecycle::{CloseGate, WindowControls, bring_to_front, drain_then};
-use crate::service::{AppInfo, AppService, Deps, Settings};
+use crate::service::{AppInfo, AppService, Deps, Settings, UpdateDeps};
 
 /// The real main window, for [`bring_to_front`].
 struct MainWindow(tauri::WebviewWindow);
@@ -52,6 +54,11 @@ fn build_service(app: &tauri::App) -> Result<AppService, Box<dyn std::error::Err
             os: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         },
         recent_file: config_dir.join("recent-projects.json"),
+        updates: UpdateDeps {
+            source: Arc::new(GithubReleases::new(env!("CARGO_PKG_VERSION"))),
+            browser: Arc::new(SystemBrowser),
+            consent_file: config_dir.join("update-check.json"),
+        },
         settings: Settings::default(),
     }))
 }

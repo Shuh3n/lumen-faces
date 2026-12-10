@@ -52,6 +52,17 @@ export const commands = {
 	saveDiagnostics: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("save_diagnostics", { path }, options)),
 	/** The person has read the "your project was repaired" notice. */
 	dismissRecoveryNotice: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("dismiss_recovery_notice", undefined, options)),
+	/** What the person answered about checking for new versions (`unanswered` before the first answer). */
+	updateConsent: (options?: InvokeOptions) => typedError<UpdateConsent, AppError>(__TAURI_INVOKE("update_consent", undefined, options)),
+	/** Saves the answer: `true` checks for new versions at startup, `false` never does. */
+	setUpdateConsent: (enabled: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_update_consent", { enabled }, options)),
+	/**
+	 * Looks for a newer version. Always succeeds: with no consent, no connection or nothing new, the
+	 * answer is `null`.
+	 */
+	checkForUpdate: (options?: InvokeOptions) => typedError<UpdateNotice | null, AppError>(__TAURI_INVOKE("check_for_update", undefined, options)),
+	/** Opens the download page in the browser. Takes no address: the page is fixed in Rust. */
+	openDownloadPage: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_download_page", undefined, options)),
 };
 
 /** Events */
@@ -636,6 +647,23 @@ export type UnnamedPersonDto = {
 	faceCount: number,
 	/**  A face to show as their picture. */
 	representativeFaceId: number,
+};
+
+/**  What the person answered about the update check. */
+export type UpdateConsent = 
+/**  Never answered: the app asks once. */
+"unanswered" | 
+/**  Look for new versions when the app starts. */
+"enabled" | 
+/**  Never look. */
+"disabled";
+
+/**  A newer version than the one running. */
+export type UpdateNotice = {
+	/**  Version number without the leading `v`, e.g. `0.2.0`. */
+	version: string,
+	/**  The release notes as plain text (never HTML). */
+	notes: string,
 };
 
 /**  Photos waiting for a drive to be connected. */

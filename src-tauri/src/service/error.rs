@@ -35,6 +35,7 @@ pub mod code {
     pub const UNNAMED_NOT_FOUND: &str = "unnamed_not_found";
     pub const FOLDER_NOT_ALLOWED: &str = "folder_not_allowed";
     pub const CANNOT_OPEN_FOLDER: &str = "cannot_open_folder";
+    pub const CANNOT_OPEN_PAGE: &str = "cannot_open_page";
     pub const FILES: &str = "files";
     pub const DATABASE: &str = "database";
     pub const INTERNAL: &str = "internal";
@@ -207,6 +208,14 @@ impl AppError {
         )
     }
 
+    /// The system could not open the browser.
+    pub fn cannot_open_page() -> Self {
+        Self::new(
+            code::CANNOT_OPEN_PAGE,
+            "Lumen could not open your browser. You can visit lumen.orixdevs.com to download the new version.",
+        )
+    }
+
     /// Reading or writing files failed.
     pub fn files() -> Self {
         Self::new(
@@ -331,6 +340,7 @@ mod tests {
             AppError::person_not_found(),
             AppError::folder_not_allowed(),
             AppError::cannot_open_folder(),
+            AppError::cannot_open_page(),
             lumen_export::ExportError::Io {
                 context: "write C:/out/Ana/a.jpg".into(),
                 message: "Access is denied. (os error 5)".into(),

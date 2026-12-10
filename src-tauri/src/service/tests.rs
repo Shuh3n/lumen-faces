@@ -24,6 +24,7 @@ mod export;
 mod hardening;
 mod review;
 mod unnamed;
+mod update;
 
 // ------------------------------------------------------------------ helpers
 
@@ -36,6 +37,32 @@ struct RecordingOpener {
 impl FolderOpener for RecordingOpener {
     fn open(&self, dir: &Path) -> Result<(), AppError> {
         self.opened.lock().expect("opener").push(dir.to_owned());
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct FakeReleases {
+    /// What GitHub answers; `None` is a failed request.
+    answer: Mutex<Option<String>>,
+    asked: AtomicUsize,
+}
+
+impl ReleaseSource for FakeReleases {
+    fn latest_release(&self) -> Option<String> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        self.answer.lock().expect("releases").clone()
+    }
+}
+
+#[derive(Default)]
+struct RecordingBrowser {
+    opened: Mutex<Vec<String>>,
+}
+
+impl UrlOpener for RecordingBrowser {
+    fn open(&self, url: &str) -> Result<(), AppError> {
+        self.opened.lock().expect("browser").push(url.to_owned());
         Ok(())
     }
 }
@@ -223,6 +250,8 @@ struct Harness {
     awake: Arc<CountingAwake>,
     opener: Arc<RecordingOpener>,
     disk: Arc<TestDisk>,
+    releases: Arc<FakeReleases>,
+    browser: Arc<RecordingBrowser>,
 }
 
 fn harness(engines: TestEngines, settings: Settings) -> Harness {
@@ -248,6 +277,8 @@ fn harness_with_sink(
     let awake = Arc::new(CountingAwake::default());
     let opener = Arc::new(RecordingOpener::default());
     let disk = Arc::new(TestDisk::default());
+    let releases = Arc::new(FakeReleases::default());
+    let browser = Arc::new(RecordingBrowser::default());
     let service = AppService::new(Deps {
         sink: service_sink,
         engines: Arc::clone(&engines) as Arc<dyn EngineFactory>,
@@ -259,6 +290,11 @@ fn harness_with_sink(
             os: "testos x64".to_owned(),
         },
         recent_file: tmp.path().join("config").join("recent.json"),
+        updates: UpdateDeps {
+            source: Arc::clone(&releases) as Arc<dyn ReleaseSource>,
+            browser: Arc::clone(&browser) as Arc<dyn UrlOpener>,
+            consent_file: tmp.path().join("config").join("update-check.json"),
+        },
         settings,
     });
     Harness {
@@ -269,6 +305,8 @@ fn harness_with_sink(
         awake,
         opener,
         disk,
+        releases,
+        browser,
     }
 }
 
