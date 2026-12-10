@@ -1,6 +1,7 @@
 import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
 
+import { LANG_FADE_MS, motionEnabled } from "../lib/motion";
 import en from "./en.json";
 import es from "./es.json";
 import { type Language, readSavedLanguage, resolveLanguage, saveLanguage } from "./language";
@@ -34,10 +35,32 @@ void i18next.use(initReactI18next).init({
 applyDocumentLanguage(i18next.language);
 i18next.on("languageChanged", applyDocumentLanguage);
 
-/** Switches language and remembers the choice. */
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+let switchId = 0;
+
+/**
+ * Switches language and remembers the choice. With motion on, the page fades out, the text changes
+ * while nothing is visible, and the page fades back in (CSS in styles.css, driven by two classes on
+ * <html>); with reduced motion, or no `matchMedia`, the text just changes.
+ */
 export async function setLanguage(language: Language): Promise<void> {
   saveLanguage(language);
+  const root = typeof document === "undefined" ? null : document.documentElement;
+  const idle = !root?.classList.contains("lang-fading");
+  if (!root || !motionEnabled() || (idle && i18next.language === language)) {
+    await i18next.changeLanguage(language);
+    return;
+  }
+  const mine = ++switchId;
+  root.classList.add("lang-fading", "lang-out");
+  await wait(LANG_FADE_MS);
+  // A newer request owns the rest of the fade (and the final language).
+  if (mine !== switchId) return;
   await i18next.changeLanguage(language);
+  await wait(60); // lets React paint the new text while the page is still invisible
+  if (mine === switchId) root.classList.remove("lang-out");
+  await wait(LANG_FADE_MS);
+  if (mine === switchId) root.classList.remove("lang-fading");
 }
 
 export default i18next;
