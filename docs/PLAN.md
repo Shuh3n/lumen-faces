@@ -344,6 +344,31 @@ M1 is done. The crates are `lumen-core`, `lumen-store`, `lumen-engine`, and `lum
 - **GPU loss:** on `DeviceLost`, the engine falls back to CPU and retries the photo once.
 - **Still open:** accuracy on real faces (AuraFace vs SFace, threshold calibration; the match thresholds are provisional), the per-photo watchdog (M5), and adding samples to an already-enrolled person (`enroll --force` currently creates a duplicate).
 
+### M2–M5 results (2026-12-10)
+
+M2–M5 are done in code. Totals: about 500 Rust tests across the workspace (130 in `lumen-app`) and 241 UI tests (Vitest). Run the app with `corepack pnpm tauri dev` from the repo root; in a normal browser, `corepack pnpm --filter lumen-ui dev` shows every screen with a fake backend (`?mock=…` adds error and edge states).
+
+- **M2 App shell.** Tauri 2 with typed IPC (tauri-specta generates `ui/src/bindings.ts`; a test fails if it is stale). The service layer has no Tauri types and is tested with a fake event sink. UI: Atkinson Hyperlegible, light/dark tokens at AA or better, es/en following Windows, keyboard-complete. An independent design review (25 items) was applied: next-step buttons with focus handoff, honest step status, LatAm Spanish, no opacity-only states.
+- **M3 Review.** Flow is People → Photos → Results → Share. Review shows one face at a time and works by keyboard only (Y/Enter yes, N not them, 1–3 pick another, S skip, U or Ctrl+Z undo). Undo is stored in the DB and survives restarts. There is a per-person gallery with "not this person". Calibration suggests stricter or more flexible settings from at least 20 answers. Re-picking the people folder adds only new photos and no longer duplicates people. Thumbnails come through a `lumen-thumb://` protocol with a disk cache.
+- **M4 Export.** Outputs are a folder per person (hardlink, else an atomic copy), collages (A4 3×3 or phone 2×4, with the name and event in the header) and deterministic zips, optionally split at 25 MB. The plan is stored in the DB (schema v3) and resumes after a crash. Chaos test: about 12 hard kills, and the result is byte-identical to an uninterrupted run with no `.partial` files left.
+- **M5 Hardening.** Every §6 row has a test. The mapping lives in the M5 commit messages and in the `hardening` test files.
+  - **Hung engine:** the per-photo watchdog fails only that photo, and a wedged GPU call makes the app rebuild the engine on CPU and carry on.
+  - **Unplugged drives:** their photos wait as pending and resume once the drive is back or remapped.
+  - **Corrupt database:** it is restored automatically from the newest valid backup.
+  - **Full disk:** a typed error, checked before exports and backups.
+  - **Purge face data:** a test scans the DB file bytes after the purge to prove the data is gone.
+  - **Support report:** a zip with no names, paths, photos or faces.
+  - **Project lock:** written atomically. The chaos test found that a kill could leave an empty lock behind.
+- **Manual-only checks, not automated:**
+  - A real second launch focusing the window, and the real window-close drain.
+  - Sleep blocking, DirectML recovery after a real sleep or wake, and a truly wedged ONNX call.
+  - The native save dialog.
+- **Still open:**
+  - Accuracy on real faces and threshold calibration, which need consented photos.
+  - A decode hang on a dead drive is not covered by the watchdog.
+  - An abandoned engine thread holds the project lock until it unblocks or the app exits.
+  - The main UI chunk is over 500 kB (fine offline).
+
 **Minimum for the camp:** M0–M4, run from a dev build on the organizer's PC. M5–M7 make it shareable with other people.
 
 > M7 does not depend on M1–M5: the site can be built in parallel by whoever is strongest in TypeScript, with a placeholder button until the first release exists.
