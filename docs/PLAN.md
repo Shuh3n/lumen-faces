@@ -364,14 +364,32 @@ M2–M5 are done in code. Totals: about 500 Rust tests across the workspace (130
   - Sleep blocking, DirectML recovery after a real sleep or wake, and a truly wedged ONNX call.
   - The native save dialog.
 - **Still open:**
-  - Accuracy on real faces and threshold calibration, which need consented photos.
-  - A decode hang on a dead drive is not covered by the watchdog.
-  - An abandoned engine thread holds the project lock until it unblocks or the app exits.
+  - Threshold calibration on a bigger consented set (see "Real-photo check" below).
   - The main UI chunk is over 500 kB (fine offline).
 
 ### Unnamed people (2026-12-10)
 
-Faces decided `unknown` (good quality, no manual decision) are grouped by similarity with a greedy incremental scheme (`lumen-core::unnamed`): faces in face-id order, each compared with up to 8 representatives per group (max cosine), joining the best group at or above the project's auto-assign threshold that holds no face of the same photo, else opening a new one. Groups are recomputed on demand from cached embeddings and never stored. A group spanning at least 3 distinct photos is an "unnamed person" lettered A, B, ... AA by distinct photos (descending), ties by smallest face id. The rest stay "unidentified" (good-quality unknown faces only). The Results screen lists them with a face and a "Give a name" action: the group's faces (up to 60, spread evenly) become enrollment samples of a new person (or of the existing person with that name) and matching re-runs. Export adds a folder per unnamed person ("Persona A" / "Person A", by the screen language) and "Sin identificar" / "Unidentified"; collages and zips include them. Schema v4 drops the `export_items.person_id` foreign key so the plan can carry their synthetic (negative) ids. Known limits: one greedy pass can split a person into two groups; folders of an earlier export are never deleted, so a letter that moves after someone is named leaves the old folder behind.
+Faces decided `unknown` (good quality, no manual decision) are grouped by similarity with a greedy incremental scheme (`lumen-core::unnamed`): faces in face-id order, each compared with up to 8 representatives per group (max cosine), joining the best group at or above the project's auto-assign threshold that holds no face of the same photo, else opening a new one. Groups are recomputed on demand from cached embeddings and never stored. A group spanning at least 3 distinct photos is an "unnamed person" lettered A, B, ... AA by distinct photos (descending), ties by smallest face id. The rest stay "unidentified" (good-quality unknown faces only). The Results screen lists them with a face and a "Give a name" action: the group's faces (up to 60, spread evenly) become enrollment samples of a new person (or of the existing person with that name) and matching re-runs. Export adds a folder per unnamed person ("Persona A" / "Person A", by the screen language) and "Sin identificar" / "Unidentified"; collages and zips include them. Schema v4 drops the `export_items.person_id` foreign key so the plan can carry their synthetic (negative) ids. Letters are stable: schema v5 remembers the letter of each face (`unnamed_letters`, no foreign key), a recomputed group takes the letter most of its remembered faces carry (the bigger group wins a contested one), a new group gets the next letter nobody ever had, and the letters of named or vanished groups are never reused. Naming "Persona A" therefore leaves "Persona B" as B, and export folders keep their names. Known limit: one greedy pass can split a person into two groups.
+
+### Closed after M5 (2026-12-10)
+
+- **Decode watchdog.** A decode that blocks longer than the per-photo limit runs on a helper thread the worker walks away from: the photo fails as `timed out` (one attempt), or, if the decoder says its root is unreachable (`PhotoDecoder::root_reachable`), stays pending and the root is reported once. The rest of that root is handed back without another decode attempt, so a dead drive costs one wait per decode worker, not one per photo. The blocked call still ends only when the OS returns it, and `Runner::run` cannot finish before that.
+- **Project lock.** An abandoned (wedged) run thread held an `Arc<Project>`, so closing or switching the project left the lock file behind. `Project::release` now fences the store (later calls from any holder fail) and releases the lock; the service calls it after the closing backup.
+- **Low-power mode.** `EngineOptions.lowPower` halves the decode threads and the CPU inference threads (the UI does not expose it yet).
+- **CI.** `cargo fmt --check` and `cargo clippy --workspace --all-targets -D warnings` are enforced.
+
+### Real-photo check (2026-12-10, local only)
+
+28 consented photos, CLI release build, DirectML, 2 reference photos per person (1 for C and D), default provisional thresholds (0.45 / 0.30 / 0.06). Against the owner's ground truth, no photo was assigned to a wrong person:
+
+| Person | In truth | Found | Missed | Wrong |
+|---|---|---|---|---|
+| A | 15 | 13 | 2 (17, 25) | 0 |
+| B | 9 | 7 | 2 (17, 24) | 0 |
+| C | 3 | 3 | 0 | 0 |
+| D | 2 | 2 | 0 | 0 |
+
+The misses are matching limits, not bugs: B in 17 and 24 scored 0.38 / 0.39 (the review queue, correct person), A in 17 and 25 scored about 0.13 (different look from the 2 references). Overall 25 auto, 3 review, 11 unknown faces; of the unknown faces 7 are good quality and none formed a group of 3 photos, so no unnamed people appeared. More reference photos or confirming review matches (gallery expansion) would recover the misses; the thresholds still need a larger set.
 
 ### M6 results (2026-12-10)
 
@@ -380,7 +398,7 @@ Packaging is done in code and was proven locally on one machine; the multi-machi
 - **Installer:** `corepack pnpm tauri build` makes the NSIS setup (per-user, no admin, English + Spanish chosen from Windows, desktop and Start Menu shortcuts, WebView2 bootstrapper embedded). It installs `Lumen Faces.exe`, `DirectML.dll`, `models/`, `LICENSE` and `THIRD_PARTY_NOTICES.md`. A silent install, launch (the window stays up and `DirectML.dll` loads from the install folder) and silent uninstall (folder, shortcuts and registry entry gone) were run locally. `scripts/collect_release_assets.ps1` renames it to `LumenFaces-setup.exe` and writes the checksums; `scripts/package_portable.ps1` makes `LumenFaces-portable.zip`.
 - **Size: about 244 MiB, not the ~150 MB target.** The app loads two AuraFace FP16 files: the fixed-batch-8 one on DirectML and the dynamic one on CPU (the engine falls back to the plain file, and `OnnxEngineFactory` requires it). SFace and the FP32 AuraFace are not shipped (the UI offers no way to pick them). Shipping one model would roughly halve the size: either the dynamic one alone (GPU recognition drops from ~364 to ~63 faces/s) or `b8` alone with padding on CPU (slower for photos with few faces). Not decided.
 - **Models in CI:** `scripts/fetch_models.py` downloads the upstream models from Hugging Face, verifies their SHA-256 and rebuilds the FP16 models; with the pinned `scripts/requirements.txt` the conversion is byte-for-byte reproducible, so the derived files are checked against exact hashes too.
-- **CI:** `ci.yml` (Rust tests with the real models, clippy on library and binary code, UI tests and build, `cargo deny`) and `release.yml` (tag `v*.*.*`: tests, installer, portable zip, checksums, optional SignPath signing, GitHub Release). Not run on GitHub yet. `cargo fmt --check` and clippy on the `similarity` example still fail, so they are not enforced.
+- **CI:** `ci.yml` (Rust tests with the real models, clippy on library and binary code, UI tests and build, `cargo deny`) and `release.yml` (tag `v*.*.*`: tests, installer, portable zip, checksums, optional SignPath signing, GitHub Release). Not run on GitHub yet. `cargo fmt --check` and clippy on all targets are enforced.
 - **Licenses:** `deny.toml` allows only permissive licenses plus MPL-2.0 (Tauri's HTML tooling) and fails on anything unknown. `THIRD_PARTY_NOTICES.md` is generated by `scripts/generate_notices.py` (cargo-about for Rust, pnpm for the UI, static entries for the models and runtimes).
 - **DirectML is not open source.** `DirectML.dll` 1.15.4 is Microsoft's redistributable under the "Microsoft Software License Terms" (copy in `third_party/`): it may be redistributed inside Windows applications, but it is proprietary. This conflicts with a strict reading of "no proprietary components" in the SignPath OSS terms (system libraries are allowed, a redistributed copy is arguably not). Ask SignPath when applying. Fallback: do not bundle the DLL and rely on the DirectML that ships with Windows 10 1903+ (needs a version check; the system copy may be older than what ONNX Runtime expects), or run on CPU only.
 
