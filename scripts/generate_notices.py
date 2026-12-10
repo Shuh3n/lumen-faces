@@ -12,6 +12,7 @@ import argparse
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -61,16 +62,29 @@ Production dependencies of the interface (`ui/`), bundled into the app.
 
 
 def rust_section(cargo_about: str) -> str:
-    out = subprocess.run(
-        [cargo_about, "generate", "-c", "about.toml", "about.hbs", "--workspace"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    if out.returncode != 0:
-        sys.exit(f"cargo about failed:\n{out.stderr}")
-    return out.stdout.strip()
+    # cargo-about refuses to write to a redirected stdout when run from PowerShell (encoding
+    # issues), so always ask it to write to a file instead.
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "rust-notices.md"
+        out = subprocess.run(
+            [
+                cargo_about,
+                "generate",
+                "-c",
+                "about.toml",
+                "--workspace",
+                "-o",
+                str(target),
+                "about.hbs",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        if out.returncode != 0:
+            sys.exit(f"cargo about failed:\n{out.stderr}")
+        return target.read_text(encoding="utf-8").strip()
 
 
 def ui_section() -> str:
