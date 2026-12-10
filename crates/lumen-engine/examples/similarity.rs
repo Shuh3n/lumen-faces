@@ -203,17 +203,17 @@ fn groups(n: usize, sim: &[Vec<Option<f32>>], t: f32) -> Vec<Vec<usize>> {
         }
         p[i]
     }
-    for i in 0..n {
-        for j in i + 1..n {
-            if sim[i][j].is_some_and(|s| s >= t) {
+    for (i, row) in sim.iter().enumerate().take(n) {
+        for (j, value) in row.iter().enumerate().take(n).skip(i + 1) {
+            if value.is_some_and(|s| s >= t) {
                 let (a, b) = (find(&mut parent, i), find(&mut parent, j));
                 parent[a] = b;
             }
         }
     }
     let mut out: Vec<Vec<usize>> = Vec::new();
-    for i in 0..n {
-        if sim[i].iter().all(Option::is_none) && n > 1 {
+    for (i, row) in sim.iter().enumerate().take(n) {
+        if row.iter().all(Option::is_none) && n > 1 {
             continue; // nothing to compare (no face)
         }
         let r = find(&mut parent, i);
@@ -357,10 +357,10 @@ fn main() {
             print!("{:>7}", e.label);
         }
         println!();
-        for i in 0..n {
-            print!("{:>6}", entries[i].label);
-            for j in 0..n {
-                match sim[i][j] {
+        for (i, (entry, row)) in entries.iter().zip(sim.iter()).enumerate().take(n) {
+            print!("{:>6}", entry.label);
+            for (j, value) in row.iter().enumerate().take(n) {
+                match value {
                     _ if i == j => print!("{:>7}", "-"),
                     Some(s) => print!("{s:>7.2}"),
                     None => print!("{:>7}", "·"),
