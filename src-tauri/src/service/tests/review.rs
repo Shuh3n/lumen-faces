@@ -48,7 +48,7 @@ fn open_policy() -> MatchPolicy {
 }
 
 impl Harness {
-    fn store_do<T>(&self, f: impl FnOnce(&lumen_store::SqliteStore) -> T) -> T {
+    pub(super) fn store_do<T>(&self, f: impl FnOnce(&lumen_store::SqliteStore) -> T) -> T {
         let project = self.service.project().expect("project");
         f(project.store())
     }

@@ -16,7 +16,8 @@ use crate::service::events::{
 };
 use crate::service::types::{
     CalibrationDto, DeletedPersonDto, ExportOptionsDto, ExportPreviewDto, FaceDecision,
-    GalleryPageDto, LastExportDto, PersonDto, PurgeSummaryDto, ReviewPageDto, UndoResultDto,
+    GalleryPageDto, LastExportDto, NamedPersonDto, PersonDto, PurgeSummaryDto, ReviewPageDto,
+    UndoResultDto, UnnamedPeopleDto,
 };
 use crate::service::{
     AppError, AppEvent, AppService, EngineInfo, EngineOptions, EventSink, JobKind, MatchSummary,
@@ -233,6 +234,20 @@ async fn people_list(service: State<'_, AppService>) -> Result<Vec<PersonDto>, A
 }
 
 #[tauri::command]
+async fn unnamed_people(service: State<'_, AppService>) -> Result<UnnamedPeopleDto, AppError> {
+    blocking(&service, AppService::unnamed_people).await
+}
+
+#[tauri::command]
+async fn name_unnamed_person(
+    service: State<'_, AppService>,
+    key: i64,
+    name: String,
+) -> Result<NamedPersonDto, AppError> {
+    blocking(&service, move |s| s.name_unnamed_person(key, &name)).await
+}
+
+#[tauri::command]
 async fn person_gallery(
     service: State<'_, AppService>,
     person_id: i64,
@@ -401,6 +416,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             decide_face,
             undo_decisions,
             people_list,
+            unnamed_people,
+            name_unnamed_person,
             person_gallery,
             calibration_suggestion,
             apply_calibration,

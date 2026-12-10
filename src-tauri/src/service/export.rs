@@ -27,6 +27,7 @@ use super::types::{
     CollageLayoutDto, ExportCountsDto, ExportFailureDto, ExportFailureReason, ExportKindDto,
     ExportOptionsDto, ExportPersonDto, ExportPreviewDto, JobKind, LastExportDto, RunStateDto,
 };
+use super::unnamed::ExportView;
 use super::{AppService, Inner};
 
 /// "Split for email": the usual attachment limit.
@@ -43,12 +44,11 @@ const PAUSE_WATCH: Duration = Duration::from_millis(50);
 /// What the exporter is asked to do for the choices on screen. Choices that do not apply to
 /// what was ticked are dropped, so the same export is recognized (and continued) whatever the
 /// person toggled meanwhile.
-fn to_options(store: &SqliteStore, dto: &ExportOptionsDto) -> Result<ExportOptions, AppError> {
+fn to_options(view: &ExportView<'_>, dto: &ExportOptionsDto) -> Result<ExportOptions, AppError> {
     let person = match dto.person_id {
         None => None,
         Some(id) => Some(
-            store
-                .export_people()?
+            view.export_people()?
                 .into_iter()
                 .find(|(person, _)| person.0 == id)
                 .map(|(_, name)| name)
@@ -134,12 +134,13 @@ impl AppService {
     pub fn export_preview(&self, options: &ExportOptionsDto) -> Result<ExportPreviewDto, AppError> {
         let project = self.project()?;
         let store = project.store();
+        let view = ExportView::new(store, &options.language);
         let mut people = Vec::new();
-        for (id, name) in store.export_people()? {
+        for (id, name) in view.export_people()? {
             if options.person_id.is_some_and(|wanted| wanted != id.0) {
                 continue;
             }
-            let photo_count = store.exportable_photos(id)?.len();
+            let photo_count = view.exportable_photos(id)?.len();
             if photo_count > 0 {
                 people.push(ExportPersonDto {
                     person_id: id.0,
@@ -170,7 +171,10 @@ impl AppService {
         }
         let out_dir = std::path::absolute(out_dir).map_err(|_| AppError::folder_not_found())?;
         check_destination(project.store(), &out_dir)?;
-        let wanted = to_options(project.store(), &options)?;
+        let wanted = to_options(
+            &ExportView::new(project.store(), &options.language),
+            &options,
+        )?;
 
         let control = RunControl::new();
         let worker = control.clone();
@@ -221,8 +225,10 @@ impl AppService {
         let mut counts = saved.counts.unwrap_or_default();
         let mut unfinished = false;
         // The person may have been removed since: then there is nothing to continue.
-        if let Ok(options) = to_options(store, &saved.options)
-            && let Some(run) = store.open_export_run(&out_key(&out_dir), &options.to_text())?
+        if let Ok(options) = to_options(
+            &ExportView::new(store, &saved.options.language),
+            &saved.options,
+        ) && let Some(run) = store.open_export_run(&out_key(&out_dir), &options.to_text())?
         {
             let open = store.export_counts(run.id)?;
             if open.pending > 0 || saved.counts.is_none() {
@@ -296,7 +302,8 @@ fn export_all(
     mut memory: LastExportFile,
 ) -> Result<Vec<AppEvent>, AppError> {
     let store = project.store();
-    let prepared = Exporter::prepare(store, out_dir, options)?;
+    let view = ExportView::new(store, &memory.options.language);
+    let prepared = Exporter::prepare(&view, out_dir, options)?;
     // From here on the folder is the one "Continue" and "Open the folder" talk about.
     memory.save(project.dir());
     inner.mark_ready();
@@ -316,7 +323,7 @@ fn export_all(
         let clock = &*clock;
         scope.spawn(move || watch_pauses(control, clock, &watching));
         let result =
-            Exporter::execute_guarded(store, out_dir, &prepared, control, &sink, &SystemDisk);
+            Exporter::execute_guarded(&view, out_dir, &prepared, control, &sink, &SystemDisk);
         drop(ended);
         result
     });
@@ -334,7 +341,7 @@ fn export_all(
             counts,
             stopped: outcome.stopped,
             out_dir: out_dir.display().to_string(),
-            failures: failure_groups(store, outcome.run)?,
+            failures: failure_groups(&view, outcome.run)?,
         }),
         AppEvent::ExportState(ExportState {
             state: RunStateDto::Idle,
@@ -420,12 +427,12 @@ fn classify_failure(error: &str) -> ExportFailureReason {
 
 /// What failed in the run, grouped by person, kind of file and reason.
 fn failure_groups(
-    store: &SqliteStore,
+    view: &ExportView<'_>,
     run: ExportRunId,
 ) -> Result<Vec<ExportFailureDto>, AppError> {
-    let names: HashMap<_, _> = store.export_people()?.into_iter().collect();
+    let names: HashMap<_, _> = view.export_people()?.into_iter().collect();
     let mut groups: BTreeMap<(String, ExportKindDto, ExportFailureReason), usize> = BTreeMap::new();
-    for item in store.export_items(run)? {
+    for item in view.export_items(run)? {
         if item.status != ExportStatus::Failed {
             continue;
         }
@@ -519,11 +526,11 @@ mod tests {
             event_name: "  Camp  ".to_owned(),
             ..ExportOptionsDto::default()
         };
-        let plain = to_options(project.store(), &ticked).expect("options");
+        let plain = to_options(&ExportView::new(project.store(), ""), &ticked).expect("options");
         assert_eq!(plain, ExportOptions::default());
 
         let all = to_options(
-            project.store(),
+            &ExportView::new(project.store(), ""),
             &ExportOptionsDto {
                 collages: true,
                 zips: true,

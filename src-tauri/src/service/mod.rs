@@ -20,6 +20,7 @@ mod review;
 mod support;
 pub mod thumbs;
 pub mod types;
+mod unnamed;
 
 #[cfg(test)]
 mod tests;

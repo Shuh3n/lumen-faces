@@ -29,6 +29,8 @@ export const commands = {
 	decideFace: (faceId: number, decision: FaceDecision, options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("decide_face", { faceId, decision }, options)),
 	undoDecisions: (n: number, options?: InvokeOptions) => typedError<UndoResultDto, AppError>(__TAURI_INVOKE("undo_decisions", { n }, options)),
 	peopleList: (options?: InvokeOptions) => typedError<PersonDto[], AppError>(__TAURI_INVOKE("people_list", undefined, options)),
+	unnamedPeople: (options?: InvokeOptions) => typedError<UnnamedPeopleDto, AppError>(__TAURI_INVOKE("unnamed_people", undefined, options)),
+	nameUnnamedPerson: (key: number, name: string, options?: InvokeOptions) => typedError<NamedPersonDto, AppError>(__TAURI_INVOKE("name_unnamed_person", { key, name }, options)),
 	personGallery: (personId: number, offset: number, limit: number, options?: InvokeOptions) => typedError<GalleryPageDto, AppError>(__TAURI_INVOKE("person_gallery", { personId, offset, limit }, options)),
 	calibrationSuggestion: (options?: InvokeOptions) => typedError<CalibrationDto, AppError>(__TAURI_INVOKE("calibration_suggestion", undefined, options)),
 	applyCalibration: (options?: InvokeOptions) => typedError<MatchSummary, AppError>(__TAURI_INVOKE("apply_calibration", undefined, options)),
@@ -306,6 +308,8 @@ export type ExportOptionsDto = {
 	personId?: number | null,
 	/**  Printed on the collages. */
 	eventName: string,
+	/**  Language of the screen (`es` or `en`): names the folders of the people nobody named. */
+	language?: string,
 };
 
 /**  What would be exported for one person. */
@@ -394,6 +398,14 @@ export type MatchSummary = {
 	auto: number,
 	review: number,
 	unknown: number,
+};
+
+/**  What giving a name to an unnamed person did. */
+export type NamedPersonDto = {
+	/**  The person now in the project. */
+	personId: number,
+	/**  How the faces sort now that they are known. */
+	matching: MatchSummary,
 };
 
 /**  A person of the project, for the people gallery. */
@@ -596,6 +608,27 @@ export type UndoResultDto = {
 	/**  Faces whose answer was taken back, the newest first. */
 	faces: number[],
 	undoDepth: number,
+};
+
+/**  The faces nobody enrolled, sorted. */
+export type UnnamedPeopleDto = {
+	/**  Biggest first: the position is the letter. */
+	people: UnnamedPersonDto[],
+	/**  Photos with a face Lumen could not place with anyone. */
+	unidentifiedPhotos: number,
+};
+
+/**  A person nobody enrolled whom Lumen noticed in several photos. */
+export type UnnamedPersonDto = {
+	/**  Names this person in later calls (the smallest face id of their group). */
+	key: number,
+	/**  "A", "B", ... "AA": the screen writes "Person A" / "Persona A". */
+	letter: string,
+	/**  Photos where this person appears. */
+	photoCount: number,
+	faceCount: number,
+	/**  A face to show as their picture. */
+	representativeFaceId: number,
 };
 
 /**  Photos waiting for a drive to be connected. */

@@ -31,6 +31,8 @@ pub mod code {
     pub const EXPORT_INSIDE_PHOTOS: &str = "export_inside_photos";
     pub const EXPORT_NOT_WRITABLE: &str = "export_not_writable";
     pub const PERSON_NOT_FOUND: &str = "person_not_found";
+    pub const NAME_REQUIRED: &str = "name_required";
+    pub const UNNAMED_NOT_FOUND: &str = "unnamed_not_found";
     pub const FOLDER_NOT_ALLOWED: &str = "folder_not_allowed";
     pub const CANNOT_OPEN_FOLDER: &str = "cannot_open_folder";
     pub const FILES: &str = "files";
@@ -172,6 +174,20 @@ impl AppError {
         Self::new(
             code::PERSON_NOT_FOUND,
             "That person is no longer in the project.",
+        )
+    }
+
+    /// A person was given an empty name.
+    pub fn name_required() -> Self {
+        Self::new(code::NAME_REQUIRED, "Type a name for this person.")
+    }
+
+    /// The group of faces that was given a name is no longer there (the photos were sorted
+    /// again in the meantime).
+    pub fn unnamed_not_found() -> Self {
+        Self::new(
+            code::UNNAMED_NOT_FOUND,
+            "Lumen sorted these photos again and that group changed. Look at the list and try again.",
         )
     }
 

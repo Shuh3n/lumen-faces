@@ -337,6 +337,43 @@ pub struct CalibrationDto {
     pub customized: bool,
 }
 
+// ----------------------------------------------------------------- unnamed
+
+/// A person nobody enrolled whom Lumen noticed in several photos.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UnnamedPersonDto {
+    /// Names this person in later calls (the smallest face id of their group).
+    pub key: i64,
+    /// "A", "B", ... "AA": the screen writes "Person A" / "Persona A".
+    pub letter: String,
+    /// Photos where this person appears.
+    pub photo_count: usize,
+    pub face_count: usize,
+    /// A face to show as their picture.
+    pub representative_face_id: i64,
+}
+
+/// The faces nobody enrolled, sorted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UnnamedPeopleDto {
+    /// Biggest first: the position is the letter.
+    pub people: Vec<UnnamedPersonDto>,
+    /// Photos with a face Lumen could not place with anyone.
+    pub unidentified_photos: usize,
+}
+
+/// What giving a name to an unnamed person did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NamedPersonDto {
+    /// The person now in the project.
+    pub person_id: i64,
+    /// How the faces sort now that they are known.
+    pub matching: MatchSummary,
+}
+
 // ------------------------------------------------------------------ export
 
 /// The sheet format of a collage.
@@ -368,6 +405,9 @@ pub struct ExportOptionsDto {
     pub person_id: Option<i64>,
     /// Printed on the collages.
     pub event_name: String,
+    /// Language of the screen (`es` or `en`): names the folders of the people nobody named.
+    #[serde(default)]
+    pub language: String,
 }
 
 /// What would be exported for one person.

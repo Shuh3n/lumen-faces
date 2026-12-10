@@ -22,6 +22,7 @@ fn options(folders: bool, collages: bool, zips: bool) -> ExportOptionsDto {
         split_zips: false,
         person_id: None,
         event_name: "Camp".to_owned(),
+        language: String::new(),
     }
 }
 
@@ -109,13 +110,13 @@ impl Harness {
         distinct.len()
     }
 
-    fn out(&self) -> PathBuf {
+    pub(super) fn out(&self) -> PathBuf {
         let dir = self.tmp.path().join("out");
         fs::create_dir_all(&dir).expect("mkdir");
         dir
     }
 
-    fn export_and_wait(&self, out: &Path, options: ExportOptionsDto) -> ExportFinished {
+    pub(super) fn export_and_wait(&self, out: &Path, options: ExportOptionsDto) -> ExportFinished {
         self.sink.clear();
         self.service.start_export(out, options).expect("start");
         let finished = self.sink.export_finished();
