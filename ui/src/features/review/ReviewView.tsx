@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { ReviewItemDto } from "../../api";
 import { ErrorBanner } from "../../components/error-banner";
 import { Kbd } from "../../components/kbd";
+import { Reveal } from "../../components/motion";
 import { Thumb } from "../../components/thumb";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
@@ -68,12 +69,16 @@ export function ReviewView(props: ReviewViewProps) {
             {t("review.leave")}
           </Button>
           <p className="flex-1 font-bold">{t("review.title")}</p>
-          {status === "asking" && <ProgressBar {...props} />}
+          <Reveal show={status === "asking"}>
+            <ProgressBar {...props} />
+          </Reveal>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:py-8">
-        {props.saveFailed && <Callout tone="error">{t("review.saveFailed")}</Callout>}
+        <Reveal show={props.saveFailed}>
+          <Callout tone="error">{t("review.saveFailed")}</Callout>
+        </Reveal>
         {status === "loading" && (props.error ? <LoadError {...props} /> : <Loading />)}
         {status === "asking" && item && <Asking {...props} item={item} alternatives={alternatives} />}
         {status === "done" && <AllDone {...props} />}
@@ -103,7 +108,7 @@ function ProgressBar({ position, total, answered }: Pick<ReviewViewProps, "posit
 function Loading() {
   const { t } = useTranslation();
   return (
-    <p className="flex items-center gap-2 py-16 text-lg font-semibold" role="status">
+    <p className="flex animate-fade items-center gap-2 py-16 text-lg font-semibold" role="status">
       <Spinner className="size-6" />
       {t("review.loading")}
     </p>
@@ -141,7 +146,7 @@ function Asking(props: AskingProps) {
   const heading = choosing ? t("review.chooseTitle") : top ? t("review.question", { name: top.name }) : t("review.questionNoSuggestion");
 
   return (
-    <section aria-labelledby="review-question" className="space-y-6">
+    <section aria-labelledby="review-question" className="animate-fade space-y-6">
       {/* The one thing screen readers hear when the face changes. */}
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {announcement}

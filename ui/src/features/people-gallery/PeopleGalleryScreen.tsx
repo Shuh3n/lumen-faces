@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, type GalleryItemDto, type PersonDto, type ProjectSummary } from "../../api";
 import { ErrorBanner } from "../../components/error-banner";
+import { AnimatedList, Reveal } from "../../components/motion";
 import { Thumb } from "../../components/thumb";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
@@ -58,12 +59,12 @@ export function PeopleGalleryScreen({ onLeave }: PeopleGalleryScreenProps) {
             {t("peopleGallery.back")}
           </Button>
           <p className="font-bold">{t("peopleGallery.title")}</p>
-          {selected && (
+          <Reveal show={Boolean(selected)}>
             <Button variant="ghost" onClick={back}>
               <ChevronRight aria-hidden className="rotate-180" />
               {t("peopleGallery.allPeople")}
             </Button>
-          )}
+          </Reveal>
         </div>
       </header>
       <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:py-8">
@@ -98,7 +99,7 @@ function PeopleList({
   const { t } = useTranslation();
   const people = useQuery({ queryKey: queryKeys.people, queryFn: api.peopleList, retry: false });
   const heading = useRef<HTMLHeadingElement>(null);
-  const list = useRef<HTMLUListElement>(null);
+  const list = useRef<HTMLElement>(null);
 
   // Coming back from a person: focus that person's card. First time: the heading.
   useEffect(() => {
@@ -112,27 +113,34 @@ function PeopleList({
       <h1 id="people-heading" ref={heading} tabIndex={-1} className="text-2xl font-bold outline-offset-8 sm:text-3xl">
         {t("peopleGallery.heading")}
       </h1>
-      {removedName && <Callout tone="success">{t("peopleGallery.remove.done", { name: removedName })}</Callout>}
-      {people.isPending && (
+      <Reveal show={Boolean(removedName)}>
+        {removedName && <Callout tone="success">{t("peopleGallery.remove.done", { name: removedName })}</Callout>}
+      </Reveal>
+      <Reveal show={people.isPending}>
         <p className="flex items-center gap-2 font-semibold" role="status">
           <Spinner className="size-5" />
           {t("common.loading")}
         </p>
-      )}
-      {people.isError && (
+      </Reveal>
+      <Reveal show={people.isError}>
         <ErrorBanner error={toUserError(people.error)} actionLabel={t("common.retry")} onAction={() => void people.refetch()} />
-      )}
-      {people.data && people.data.length === 0 && <p className="text-muted">{t("peopleGallery.empty")}</p>}
-      {people.data && people.data.length > 0 && (
-        <ul ref={list} className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4">
-          {people.data.map((person) => (
-            <li key={person.id}>
+      </Reveal>
+      <Reveal show={people.data?.length === 0}>
+        <p className="text-muted">{t("peopleGallery.empty")}</p>
+      </Reveal>
+      <AnimatedList
+        listRef={list}
+        className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4"
+        layout="tile"
+        items={people.data ?? []}
+        keyOf={(person) => person.id}
+        renderItem={(person) => (
               <button
                 type="button"
                 data-person={person.id}
                 aria-label={t("peopleGallery.openPerson", { name: person.name })}
                 onClick={() => onSelect(person)}
-                className="flex min-h-24 w-full items-center gap-4 rounded-lg border-2 border-border bg-surface p-3 text-left shadow-card transition-colors duration-200 hover:border-primary hover:bg-sunken"
+                className="flex min-h-24 w-full items-center gap-4 rounded-lg border-2 border-border bg-surface p-3 text-left shadow-card transition-interactive press lift hover:border-primary hover:bg-primary-soft hover:shadow-[0_8px_20px_-8px_color-mix(in_srgb,var(--primary)_45%,transparent)]"
               >
                 <Thumb
                   kind="face"
@@ -149,10 +157,8 @@ function PeopleList({
                 </span>
                 <ChevronRight aria-hidden className="size-6 shrink-0 text-muted" />
               </button>
-            </li>
-          ))}
-        </ul>
-      )}
+        )}
+      />
     </section>
   );
 }
@@ -312,9 +318,13 @@ function PersonPhotos({
         )}
       </div>
 
-      {problem && <Callout tone="error">{t("peopleGallery.removeFailed")}</Callout>}
-      {removeFailed && <Callout tone="error">{t("peopleGallery.remove.failed", { name: person.name })}</Callout>}
-      {lastRemoved !== null && (
+      <Reveal show={Boolean(problem)}>
+        <Callout tone="error">{t("peopleGallery.removeFailed")}</Callout>
+      </Reveal>
+      <Reveal show={removeFailed}>
+        <Callout tone="error">{t("peopleGallery.remove.failed", { name: person.name })}</Callout>
+      </Reveal>
+      <Reveal show={lastRemoved !== null}>
         <Callout
           tone="info"
           actions={
@@ -326,25 +336,29 @@ function PersonPhotos({
         >
           {t("peopleGallery.removed", { name: person.name })}
         </Callout>
-      )}
+      </Reveal>
 
-      {photos.isPending && (
+      <Reveal show={photos.isPending}>
         <p className="flex items-center gap-2 font-semibold" role="status">
           <Spinner className="size-5" />
           {t("common.loading")}
         </p>
-      )}
-      {photos.isError && (
+      </Reveal>
+      <Reveal show={photos.isError}>
         <ErrorBanner error={toUserError(photos.error)} actionLabel={t("common.retry")} onAction={() => void photos.refetch()} />
-      )}
-      {photos.data && items.length === 0 && !hasNextPage && (
+      </Reveal>
+      <Reveal show={Boolean(photos.data) && items.length === 0 && !hasNextPage}>
         <p className="text-muted">{t("peopleGallery.noPhotos", { name: person.name })}</p>
-      )}
+      </Reveal>
 
-      {items.length > 0 && (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-4">
-          {items.map((item, index) => (
-            <li key={item.faceId} className="space-y-2 rounded-lg border border-border bg-surface p-2 shadow-card">
+      <AnimatedList
+        className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-4"
+        itemClassName="space-y-2 rounded-lg border border-border bg-surface p-2 shadow-card"
+        layout="tile"
+        items={items}
+        keyOf={(item) => item.faceId}
+        renderItem={(item, index) => (
+            <>
               <Thumb
                 kind="photo"
                 id={item.photoId}
@@ -358,12 +372,11 @@ function PersonPhotos({
                 <UserX aria-hidden />
                 {t("peopleGallery.notThisPerson")}
               </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+            </>
+        )}
+      />
 
-      {hasNextPage && (
+      <Reveal show={Boolean(hasNextPage)}>
         <div ref={sentinel} className="space-y-2 text-center">
           <p className="text-muted">{t("peopleGallery.shown", { shown: items.length, total })}</p>
           <Button onClick={() => void fetchNextPage()} disabled={isFetchingNextPage}>
@@ -371,7 +384,7 @@ function PersonPhotos({
             {t("peopleGallery.showMore")}
           </Button>
         </div>
-      )}
+      </Reveal>
 
       <div className="border-t border-border pt-6">
         <RemovePersonButton name={person.name} disabled={removing} onConfirm={() => void removePerson()} />

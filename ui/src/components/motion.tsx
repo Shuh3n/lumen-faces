@@ -1,4 +1,4 @@
-import type { ElementType, ReactNode } from "react";
+import type { ElementType, ReactNode, Ref } from "react";
 
 import { cn } from "../lib/utils";
 import { type PresenceEntry, usePresenceItems } from "../lib/use-presence";
@@ -71,6 +71,7 @@ export function AnimatedList<T>({
   gap,
   layout = "collapse",
   "aria-label": ariaLabel,
+  listRef,
 }: {
   items: readonly T[];
   keyOf: (item: T) => string | number;
@@ -83,12 +84,13 @@ export function AnimatedList<T>({
   gap?: string;
   layout?: "collapse" | "tile";
   "aria-label"?: string;
+  listRef?: Ref<HTMLElement>;
 }) {
   const entries = usePresenceItems(items, keyOf);
   const collapsing = layout === "collapse" && gap;
   if (entries.length === 0) return null;
   return (
-    <Tag aria-label={ariaLabel} className={className} style={collapsing ? { marginBottom: `calc(-1 * ${gap})` } : undefined}>
+    <Tag ref={listRef} aria-label={ariaLabel} className={className} style={collapsing ? { marginBottom: `calc(-1 * ${gap})` } : undefined}>
       {entries.map((entry, index) => (
         <MotionItem
           key={entry.key}
