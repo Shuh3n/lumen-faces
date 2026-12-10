@@ -4,6 +4,7 @@ members = ["spikes/m0-engine", "crates/lumen-core", "crates/lumen-store", "crate
 
 [workspace.package]
 version = "0.1.0"
+license = "MIT"
 
 # Image work (JPEG codec, resizing, font rasterizing) is far too slow unoptimized;
 # this keeps the export tests and the chaos test quick in the dev profile.

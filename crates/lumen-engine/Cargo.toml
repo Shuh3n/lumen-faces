@@ -1,6 +1,7 @@
 [package]
 name = "lumen-engine"
 version.workspace = true
+license.workspace = true
 edition = "2024"
 publish = false
 description = "Lumen Faces ONNX adapter: FaceEngine (YuNet + AuraFace/SFace) and PhotoDecoder (JPEG/PNG)"

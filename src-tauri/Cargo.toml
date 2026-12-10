@@ -1,6 +1,7 @@
 [package]
 name = "lumen-app"
 version.workspace = true
+license.workspace = true
 edition = "2024"
 publish = false
 description = "Lumen Faces desktop app: Tauri shell, commands and events (driving adapter)"

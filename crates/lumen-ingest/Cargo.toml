@@ -1,6 +1,7 @@
 [package]
 name = "lumen-ingest"
 version.workspace = true
+license.workspace = true
 edition = "2024"
 publish = false
 description = "Lumen Faces file-system use cases shared by the CLI and the app: scanning libraries and reading enrollment folders"
