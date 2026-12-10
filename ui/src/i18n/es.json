@@ -291,6 +291,8 @@
     },
     "engineApplies": "Se aplica la próxima vez que presiones “Buscar personas en las fotos”.",
     "languages": {
+    "lowPower": "Mantener la computadora fluida",
+    "lowPowerHelp": "Permite seguir usando la computadora mientras se procesa, pero tarda más.",
       "es": "Español",
       "en": "English"
     },

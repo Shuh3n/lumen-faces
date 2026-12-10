@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import type { EnginePreference } from "../../api";
+import { Checkbox } from "../../components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../components/ui/collapsible";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
 import { RadioGroup, RadioItem } from "../../components/ui/radio-group";
@@ -18,6 +19,8 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const { t, i18n } = useTranslation();
   const engine = useSettingsStore((s) => s.engine);
   const setEngine = useSettingsStore((s) => s.setEngine);
+  const lowPower = useSettingsStore((s) => s.lowPower);
+  const setLowPower = useSettingsStore((s) => s.setLowPower);
   const language: Language = i18n.language.startsWith("es") ? "es" : "en";
   const projectOpen = Boolean(useProjectSummary().data);
 
@@ -61,6 +64,11 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                     <Choice key={choice} id={`engine-${choice}`} value={choice} label={t(`settings.engineOptions.${choice}`)} />
                   ))}
                 </RadioGroup>
+                <label htmlFor="low-power" className="flex min-h-11 items-center gap-3 rounded-md px-2 hover:bg-sunken">
+                  <Checkbox id="low-power" checked={lowPower} onCheckedChange={(checked) => setLowPower(checked === true)} />
+                  <span className="font-bold">{t("settings.lowPower")}</span>
+                </label>
+                <p className="text-muted">{t("settings.lowPowerHelp")}</p>
                 <p className="text-muted">{t("settings.engineApplies")}</p>
               </fieldset>
               {/* Only meaningful while a project is open: it learns from that project's answers. */}

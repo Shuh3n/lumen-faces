@@ -22,6 +22,7 @@ export function PhotosStep({ summary, onGoToPeople, onNext }: PhotosStepProps) {
   const client = useQueryClient();
   const job = useJobStore();
   const engine = useSettingsStore((s) => s.engine);
+  const lowPower = useSettingsStore((s) => s.lowPower);
   const [commandError, setCommandError] = useState<UserError | null>(null);
   const lastAttempt = useRef<(() => void) | null>(null);
 
@@ -56,7 +57,7 @@ export function PhotosStep({ summary, onGoToPeople, onNext }: PhotosStepProps) {
     }, "scan");
   };
 
-  const start = () => void attempt(() => api.startProcessing(engineOptionsFor(engine)), "process");
+  const start = () => void attempt(() => api.startProcessing(engineOptionsFor(engine, lowPower)), "process");
   const rescan = () => void attempt(() => api.scan(), "scan");
 
   const remap = async (id: number) => {

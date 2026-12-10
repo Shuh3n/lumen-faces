@@ -291,6 +291,8 @@
     },
     "engineApplies": "Applies the next time you press “Find people in photos”.",
     "languages": {
+    "lowPower": "Keep the computer usable",
+    "lowPowerHelp": "Keeps the computer usable while processing, but it is slower.",
       "es": "Español",
       "en": "English"
     },

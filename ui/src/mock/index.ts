@@ -19,6 +19,7 @@ import {
   ApiError,
   type Backend,
   type Decisions,
+  type EngineOptions,
   type EnrolledPerson,
   type Events,
   type ExportFailureDto,
@@ -150,6 +151,8 @@ interface MockState {
   processed: number;
   failedSoFar: number;
   usingCpu: boolean;
+  /** Low-power mode requested for the current run: slower, but the computer stays usable. */
+  lowPower: boolean;
   timers: Array<ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>>;
   rootsAdded: number;
   /** The project was repaired when it opened and the person has not seen the notice yet. */
@@ -173,6 +176,7 @@ const state: MockState = {
   processed: 0,
   failedSoFar: 0,
   usingCpu: false,
+  lowPower: false,
   timers: [],
   rootsAdded: 0,
   recovery: false,
@@ -233,6 +237,7 @@ function resetProject(dir: string, finished: boolean) {
     processed: 0,
     failedSoFar: 0,
     usingCpu: false,
+    lowPower: false,
     rootsAdded: 0,
     recovery: flags.has("recovery"),
     waiting: 0,
@@ -330,7 +335,7 @@ function simulateScan(found: number, unavailable: string[]) {
 }
 
 function emitProgress() {
-  const rate = state.usingCpu ? 20 : 30;
+  const rate = (state.usingCpu ? 20 : 30) / (state.lowPower ? 2 : 1);
   bus.processProgress.emit({
     processed: state.processed,
     total: TOTAL_PHOTOS,
@@ -375,7 +380,7 @@ function startTicking() {
   backupWarned = false;
   const timer = setInterval(() => {
     if (state.runState !== "running") return;
-    state.processed = Math.min(TOTAL_PHOTOS, state.processed + (state.usingCpu ? 2 : 3));
+    state.processed = Math.min(TOTAL_PHOTOS, state.processed + (state.usingCpu ? 2 : 3) - (state.lowPower ? 1 : 0));
     if (state.processed >= 150 && state.failedSoFar < 1) state.failedSoFar = 1;
     if (state.processed >= 300 && state.failedSoFar < 2) state.failedSoFar = 2;
     if (state.processed >= 240 && !state.usingCpu) {
@@ -549,7 +554,7 @@ const mockApi: Api = {
     simulateEnroll();
     return null;
   },
-  async startProcessing() {
+  async startProcessing(options: EngineOptions | null = null) {
     requireProject();
     requireFree();
     if (flags.has("process-error")) {
@@ -561,6 +566,7 @@ const mockApi: Api = {
     state.processed = state.counts.total - state.counts.pending;
     state.failedSoFar = 0;
     state.usingCpu = false;
+    state.lowPower = options?.lowPower === true;
     bus.processState.emit({ state: "starting" });
     later(700, () => {
       state.runState = "running";
