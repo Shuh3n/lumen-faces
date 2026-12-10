@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -100,6 +100,18 @@ describe("UnnamedPeopleSection", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(onName).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the button that opened the form when cancelled", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Give a name to Person A" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Give a name to Person A" })).toHaveFocus());
+  });
+
+  it("titles the section for unidentified photos when nobody was grouped", () => {
+    setup({ people: [] });
+    expect(screen.getByRole("heading", { name: "Unidentified photos" })).toBeInTheDocument();
   });
 
   it("lets only one person be named at a time", async () => {

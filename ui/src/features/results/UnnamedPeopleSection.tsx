@@ -51,6 +51,7 @@ export function UnnamedPeopleSection({
   const { t } = useTranslation();
   // One name is typed at a time. It stays open (and typed) when saving fails.
   const [editing, setEditing] = useState<number | null>(null);
+  const openers = useRef(new Map<number, HTMLButtonElement>());
 
   // A saved name closes its form; a failed save leaves it open with what was typed.
   const wasSaving = useRef<number | null>(null);
@@ -73,7 +74,7 @@ export function UnnamedPeopleSection({
     <section aria-labelledby="unnamed-heading" className="space-y-4">
       <div className="space-y-1">
         <h3 id="unnamed-heading" className="text-lg font-bold">
-          {t("results.unnamed.heading")}
+          {people.length === 0 && !loading && !loadFailed ? t("results.unnamed.headingUnidentified") : t("results.unnamed.heading")}
         </h3>
         {people.length > 0 && <p>{t("results.unnamed.explain")}</p>}
       </div>
@@ -119,11 +120,17 @@ export function UnnamedPeopleSection({
                     label={label}
                     saving={savingKey === person.key}
                     disabled={disabled}
-                    onCancel={() => setEditing(null)}
+                    onCancel={() => {
+                      setEditing(null);
+                      requestAnimationFrame(() => openers.current.get(person.key)?.focus());
+                    }}
                     onSave={(name) => onName(person.key, name)}
                   />
                 ) : (
                   <Button
+                    ref={(node) => {
+                      if (node) openers.current.set(person.key, node);
+                    }}
                     disabled={disabled}
                     aria-label={t("results.unnamed.giveNameTo", { label })}
                     onClick={() => {

@@ -255,6 +255,7 @@
     "unnamed": {
       "heading": "Other people in your photos",
       "explain": "Lumen found these people in several photos, but they are not on your list. Give them a name to add them.",
+      "headingUnidentified": "Unidentified photos",
       "listLabel": "People without a name",
       "person": "Person {{letter}}",
       "faceAlt": "Face of {{label}}",

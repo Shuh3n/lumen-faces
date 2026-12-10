@@ -255,6 +255,7 @@
     "unnamed": {
       "heading": "Otras personas en tus fotos",
       "explain": "Lumen encontró a estas personas en varias fotos, pero no están en tu lista. Ponles un nombre para añadirlas.",
+      "headingUnidentified": "Fotos sin identificar",
       "listLabel": "Personas sin nombre",
       "person": "Persona {{letter}}",
       "faceAlt": "Cara de {{label}}",
