@@ -12,7 +12,7 @@
 //! threshold that has no face of the same photo yet, or opens a new group. It is
 //! deterministic, and cheap enough for tens of thousands of faces.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::face::Embedding;
 use crate::ids::{FaceId, PhotoId};
@@ -54,13 +54,17 @@ pub struct UnnamedGroup {
     pub faces: Vec<FaceId>,
     /// Distinct photos they appear in, ascending.
     pub photos: Vec<PhotoId>,
+    /// 0-based letter index: 0 is "A", 1 is "B" (see [`letter_label`]). Right after
+    /// [`unnamed_people`] it is the position by size; [`keep_letters`] makes it stable.
+    pub letter: usize,
 }
 
 /// The outcome of grouping.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UnnamedPeople {
-    /// Qualifying groups. The position is the label: 0 is "A", 1 is "B", ...
-    /// Biggest first (distinct photos, descending), ties by smallest face id.
+    /// Qualifying groups. Straight from [`unnamed_people`] they are biggest first
+    /// (distinct photos, descending, ties by smallest face id) and `letter` is the
+    /// position; after [`keep_letters`] they are ordered by `letter`.
     pub groups: Vec<UnnamedGroup>,
     /// Faces in no qualifying group, ascending.
     pub unidentified_faces: Vec<FaceId>,
@@ -191,12 +195,16 @@ pub fn unnamed_people(faces: &[GroupingFace], threshold: f32) -> UnnamedPeople {
                 key: ids[0],
                 faces: ids,
                 photos,
+                letter: 0,
             });
         } else {
             loose.extend(members.iter().map(|&i| sorted[i]));
         }
     }
     groups.sort_by(|a, b| b.photos.len().cmp(&a.photos.len()).then(a.key.cmp(&b.key)));
+    for (position, group) in groups.iter_mut().enumerate() {
+        group.letter = position;
+    }
     loose.sort_by_key(|f| f.face);
     let mut photos: Vec<PhotoId> = loose.iter().map(|f| f.photo).collect();
     photos.sort();
@@ -205,6 +213,59 @@ pub fn unnamed_people(faces: &[GroupingFace], threshold: f32) -> UnnamedPeople {
     people.unidentified_faces = loose.iter().map(|f| f.face).collect();
     people.unidentified_photos = photos;
     people
+}
+
+/// Where the letters already handed out are remembered, so that a group keeps its letter
+/// when the groups are worked out again (for example after somebody else was named).
+pub trait LetterStore {
+    /// Every remembered face with its letter index, including faces of groups that were
+    /// named or vanished: their letters are never handed out again.
+    fn unnamed_letters(&self) -> Result<HashMap<FaceId, usize>, StoreError>;
+    /// Remembers (or changes) the letter index of each face.
+    fn save_unnamed_letters(&self, letters: &[(FaceId, usize)]) -> Result<(), StoreError>;
+}
+
+/// Gives every group the letter it had before and returns what changed and must be
+/// remembered.
+///
+/// A group takes the letter most of its remembered faces carry (ties: the lowest); if
+/// another, bigger group already took it, or it has none, the group gets the next letter
+/// nobody ever had. Letters of named or vanished groups stay taken. Groups end up ordered
+/// by letter.
+pub fn keep_letters(
+    people: &mut UnnamedPeople,
+    remembered: &HashMap<FaceId, usize>,
+) -> Vec<(FaceId, usize)> {
+    let mut next_free = remembered.values().max().map_or(0, |max| max + 1);
+    let mut taken: HashSet<usize> = HashSet::new();
+    // `groups` is biggest first, so a bigger group wins a contested letter.
+    for group in &mut people.groups {
+        let mut votes: HashMap<usize, usize> = HashMap::new();
+        for face in &group.faces {
+            if let Some(letter) = remembered.get(face) {
+                *votes.entry(*letter).or_default() += 1;
+            }
+        }
+        let mut candidates: Vec<(usize, usize)> = votes.into_iter().collect();
+        candidates.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let letter = match candidates.iter().find(|(l, _)| !taken.contains(l)) {
+            Some((letter, _)) => *letter,
+            None => {
+                let letter = next_free;
+                next_free += 1;
+                letter
+            }
+        };
+        taken.insert(letter);
+        group.letter = letter;
+    }
+    people.groups.sort_by_key(|g| g.letter);
+    people
+        .groups
+        .iter()
+        .flat_map(|g| g.faces.iter().map(|f| (*f, g.letter)))
+        .filter(|(face, letter)| remembered.get(face) != Some(letter))
+        .collect()
 }
 
 /// Loads the unknown faces of `store` and sorts them (see [`unnamed_people`]).
@@ -216,6 +277,19 @@ pub fn unnamed_people_of<S: GroupingStore + ?Sized>(
         &store.unknown_faces_for_grouping()?,
         threshold,
     ))
+}
+
+/// Like [`unnamed_people_of`], but every group keeps the letter it was first given.
+pub fn unnamed_people_with_letters<S: GroupingStore + LetterStore + ?Sized>(
+    store: &S,
+    threshold: f32,
+) -> Result<UnnamedPeople, StoreError> {
+    let mut people = unnamed_people_of(store, threshold)?;
+    let changed = keep_letters(&mut people, &store.unnamed_letters()?);
+    if !changed.is_empty() {
+        store.save_unnamed_letters(&changed)?;
+    }
+    Ok(people)
 }
 
 #[cfg(test)]
@@ -362,6 +436,122 @@ mod tests {
         let found = unnamed_people(&faces, 0.45);
         assert_eq!(found.groups.len(), 1);
         assert_eq!(found.unidentified_faces, vec![FaceId(9)]);
+    }
+
+    // ---- stable letters
+
+    fn letters(people: &UnnamedPeople) -> Vec<(i64, usize)> {
+        people.groups.iter().map(|g| (g.key.0, g.letter)).collect()
+    }
+
+    fn remember(people: &UnnamedPeople, into: &mut HashMap<FaceId, usize>) {
+        for g in &people.groups {
+            for f in &g.faces {
+                into.insert(*f, g.letter);
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_letters_follow_the_size() {
+        let mut faces = person(10, 100, 3, 0);
+        faces.extend(person(30, 300, 5, 2));
+        let mut found = unnamed_people(&faces, 0.45);
+        let saved = keep_letters(&mut found, &HashMap::new());
+        assert_eq!(letters(&found), vec![(30, 0), (10, 1)]);
+        assert_eq!(saved.len(), 8, "every face is remembered");
+    }
+
+    #[test]
+    fn a_group_keeps_its_letter_when_the_one_before_it_disappears() {
+        let mut faces = person(10, 100, 5, 0); // A
+        faces.extend(person(30, 300, 4, 2)); // B
+        faces.extend(person(50, 500, 3, 4)); // C
+        let mut first = unnamed_people(&faces, 0.45);
+        keep_letters(&mut first, &HashMap::new());
+        let mut remembered = HashMap::new();
+        remember(&first, &mut remembered);
+
+        // A is named: its faces stop being unknown.
+        faces.retain(|f| f.face.0 >= 30);
+        let mut second = unnamed_people(&faces, 0.45);
+        keep_letters(&mut second, &remembered);
+        assert_eq!(letters(&second), vec![(30, 1), (50, 2)]);
+    }
+
+    #[test]
+    fn a_new_group_gets_the_next_letter_nobody_had() {
+        let mut faces = person(10, 100, 3, 0);
+        faces.extend(person(30, 300, 3, 2));
+        let mut first = unnamed_people(&faces, 0.45);
+        keep_letters(&mut first, &HashMap::new());
+        let mut remembered = HashMap::new();
+        remember(&first, &mut remembered);
+
+        // A bigger newcomer does not push the old groups around.
+        faces.extend(person(70, 700, 9, 5));
+        let mut second = unnamed_people(&faces, 0.45);
+        keep_letters(&mut second, &remembered);
+        assert_eq!(letters(&second), vec![(10, 0), (30, 1), (70, 2)]);
+    }
+
+    #[test]
+    fn a_letter_of_a_named_group_is_not_given_to_somebody_else() {
+        let mut faces = person(10, 100, 5, 0);
+        faces.extend(person(30, 300, 3, 2));
+        let mut first = unnamed_people(&faces, 0.45);
+        keep_letters(&mut first, &HashMap::new());
+        let mut remembered = HashMap::new();
+        remember(&first, &mut remembered);
+        // Both disappear (named), then a new one shows up.
+        let later = person(90, 900, 3, 6);
+        let mut found = unnamed_people(&later, 0.45);
+        keep_letters(&mut found, &remembered);
+        assert_eq!(letters(&found), vec![(90, 2)]);
+    }
+
+    #[test]
+    fn a_contested_letter_goes_to_the_bigger_group() {
+        // One group (letter 0) splits into two: the bigger part keeps the letter.
+        let mut faces = person(10, 100, 3, 0);
+        faces.extend(person(20, 200, 5, 0));
+        let mut remembered = HashMap::new();
+        for f in &faces {
+            remembered.insert(f.face, 0);
+        }
+        // Make the two halves different directions so they come out as two groups.
+        let mut split = person(10, 100, 3, 0);
+        split.extend(person(20, 200, 5, 3));
+        let mut found = unnamed_people(&split, 0.45);
+        keep_letters(&mut found, &remembered);
+        assert_eq!(letters(&found), vec![(20, 0), (10, 1)]);
+    }
+
+    #[test]
+    fn a_group_keeps_its_letter_when_its_first_face_leaves() {
+        let mut faces = person(10, 100, 4, 0);
+        faces.extend(person(30, 300, 3, 2));
+        let mut first = unnamed_people(&faces, 0.45);
+        keep_letters(&mut first, &HashMap::new());
+        let mut remembered = HashMap::new();
+        remember(&first, &mut remembered);
+        faces.retain(|f| f.face.0 != 10); // the smallest face id of the first group
+        let mut second = unnamed_people(&faces, 0.45);
+        keep_letters(&mut second, &remembered);
+        assert_eq!(letters(&second), vec![(11, 0), (30, 1)]);
+    }
+
+    #[test]
+    fn nothing_changes_when_nothing_changed() {
+        let mut faces = person(10, 100, 4, 0);
+        faces.extend(person(30, 300, 3, 2));
+        let mut first = unnamed_people(&faces, 0.45);
+        keep_letters(&mut first, &HashMap::new());
+        let mut remembered = HashMap::new();
+        remember(&first, &mut remembered);
+        let mut again = unnamed_people(&faces, 0.45);
+        assert!(keep_letters(&mut again, &remembered).is_empty());
+        assert_eq!(first, again);
     }
 
     // ---- scale
