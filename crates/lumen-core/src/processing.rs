@@ -79,7 +79,16 @@ pub struct RunConfig {
     pub channel_capacity: usize,
     /// Photos claimed per store call; a crash loses at most in-flight photos.
     pub claim_batch: usize,
-    /// Per-photo watchdog on the inference stage (`None` disables it).
+    /// Per-photo watchdog on decoding and on the inference stage (`None` disables it).
+    ///
+    /// A decode that blocks longer fails only that photo (`timed out`, one attempt), or, when
+    /// the photo's library root cannot be reached any more (see
+    /// [`PhotoDecoder::root_reachable`]), leaves it pending like any unplugged drive: the
+    /// root is then reported once and its remaining photos are handed back without another
+    /// decode attempt. The blocked call stays on its own helper thread, and [`Runner::run`]
+    /// cannot return before it does (it ends the pipeline's other work normally).
+    ///
+    /// For inference:
     ///
     /// When one `analyze` call takes longer, the photo is failed with the
     /// reason `timed out` (it counts as an attempt) and the run goes on. A
@@ -110,6 +119,8 @@ impl Default for RunConfig {
 enum Decoded {
     Image { photo: Photo, image: DecodedImage },
     Failed { photo: Photo, error: DecodeError },
+    /// The decode blocked past the watchdog limit.
+    TimedOut { photo: Photo },
 }
 
 enum WriteJob {
@@ -186,13 +197,22 @@ impl Runner {
         let errors_ref = &errors;
         let halt = AtomicBool::new(false);
         let halt_ref = &halt;
+        let dead_roots: Mutex<HashSet<RootId>> = Mutex::new(HashSet::new());
+        let dead_ref = &dead_roots;
+        let decode_timeout = config.photo_timeout;
 
         thread::scope(|scope| {
             scope.spawn(move || feed(store, sink, control, config, halt_ref, job_tx, errors_ref));
             for _ in 0..config.decode_threads.max(1) {
                 let rx = job_rx.clone();
                 let tx = dec_tx.clone();
-                scope.spawn(move || decode_worker(decoder, rx, tx));
+                scope.spawn(move || {
+                    let watch = decode_timeout.map(|timeout| DecodeWatch {
+                        timeout,
+                        dead_roots: dead_ref,
+                    });
+                    decode_worker(scope, decoder, sink, rx, tx, watch);
+                });
             }
             drop(job_rx);
             drop(dec_tx);
@@ -266,15 +286,132 @@ fn feed<S, K>(
     }
 }
 
-fn decode_worker<D: PhotoDecoder + ?Sized>(decoder: &D, rx: Receiver<Photo>, tx: Sender<Decoded>) {
+/// The decode watchdog of a run.
+#[derive(Clone, Copy)]
+struct DecodeWatch<'a> {
+    timeout: Duration,
+    /// Roots found unreachable by a timed-out decode: their photos are not tried again.
+    dead_roots: &'a Mutex<HashSet<RootId>>,
+}
+
+/// How long a reachability probe gets at most.
+const PROBE_LIMIT: Duration = Duration::from_secs(5);
+
+type DecodeReply = Result<DecodedImage, DecodeError>;
+
+/// A decode runs on this helper thread so a blocked read cannot hold the worker. A helper
+/// whose call blocked past the limit is abandoned (it ends when its call returns).
+struct DecodeHelper {
+    req: Sender<PhotoLocation>,
+    rep: Receiver<DecodeReply>,
+}
+
+fn spawn_decode_helper<'scope, 'env, D: PhotoDecoder + ?Sized>(
+    scope: &'scope thread::Scope<'scope, 'env>,
+    decoder: &'env D,
+) -> DecodeHelper {
+    let (req, req_rx) = bounded::<PhotoLocation>(1);
+    let (rep_tx, rep) = bounded::<DecodeReply>(1);
+    scope.spawn(move || {
+        for location in req_rx {
+            if rep_tx.send(decoder.decode(&location)).is_err() {
+                return;
+            }
+        }
+    });
+    DecodeHelper { req, rep }
+}
+
+/// Asks the decoder, on a thread of its own, whether `root` can be reached; a probe that
+/// does not answer in time counts as "no".
+fn root_is_reachable<'scope, 'env, D: PhotoDecoder + ?Sized>(
+    scope: &'scope thread::Scope<'scope, 'env>,
+    decoder: &'env D,
+    root: RootId,
+    limit: Duration,
+) -> bool {
+    let (tx, rx) = bounded::<bool>(1);
+    scope.spawn(move || {
+        let _ = tx.send(decoder.root_reachable(root));
+    });
+    rx.recv_timeout(limit).unwrap_or(false)
+}
+
+fn decode_worker<'scope, 'env, D, K>(
+    scope: &'scope thread::Scope<'scope, 'env>,
+    decoder: &'env D,
+    sink: &'env K,
+    rx: Receiver<Photo>,
+    tx: Sender<Decoded>,
+    watch: Option<DecodeWatch<'env>>,
+) where
+    D: PhotoDecoder + ?Sized,
+    K: ProgressSink + ?Sized,
+{
+    let mut helper: Option<DecodeHelper> = None;
     for photo in rx {
         let location = PhotoLocation {
             root_id: photo.root_id,
             rel_path: photo.rel_path.clone(),
         };
-        let item = match decoder.decode(&location) {
-            Ok(image) => Decoded::Image { photo, image },
-            Err(error) => Decoded::Failed { photo, error },
+        let item = match watch {
+            None => match decoder.decode(&location) {
+                Ok(image) => Decoded::Image { photo, image },
+                Err(error) => Decoded::Failed { photo, error },
+            },
+            Some(watch) => {
+                let known_dead = watch
+                    .dead_roots
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .contains(&photo.root_id);
+                if known_dead {
+                    Decoded::Failed {
+                        photo,
+                        error: DecodeError::RootUnavailable,
+                    }
+                } else {
+                    let h = helper.get_or_insert_with(|| spawn_decode_helper(scope, decoder));
+                    let reply = match h.req.send(location) {
+                        Ok(()) => h.rep.recv_timeout(watch.timeout),
+                        Err(_) => Err(RecvTimeoutError::Disconnected),
+                    };
+                    match reply {
+                        Ok(Ok(image)) => Decoded::Image { photo, image },
+                        Ok(Err(error)) => Decoded::Failed { photo, error },
+                        Err(RecvTimeoutError::Disconnected) => {
+                            helper = None;
+                            Decoded::Failed {
+                                photo,
+                                error: DecodeError::Io("decoder stopped unexpectedly".into()),
+                            }
+                        }
+                        Err(RecvTimeoutError::Timeout) => {
+                            // Walk away from the blocked call; the next photo gets a new helper.
+                            helper = None;
+                            let limit = watch.timeout.min(PROBE_LIMIT);
+                            if root_is_reachable(scope, decoder, photo.root_id, limit) {
+                                sink.emit(ProgressEvent::WatchdogFired {
+                                    photo: photo.id,
+                                    timeout: watch.timeout,
+                                    engine_stuck: false,
+                                });
+                                Decoded::TimedOut { photo }
+                            } else {
+                                watch
+                                    .dead_roots
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .insert(photo.root_id);
+                                Decoded::Failed {
+                                    photo,
+                                    error: DecodeError::RootUnavailable,
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         };
         if tx.send(item).is_err() {
             return;
@@ -359,6 +496,13 @@ fn failed_decode(photo: &Photo, error: DecodeError) -> WriteJob {
     }
 }
 
+fn decode_timed_out(photo: &Photo) -> WriteJob {
+    WriteJob::Fail {
+        id: photo.id,
+        reason: "timed out".into(),
+    }
+}
+
 fn infer<'scope, 'env, E, K>(
     scope: &'scope thread::Scope<'scope, 'env>,
     engine: &'env mut E,
@@ -382,6 +526,7 @@ fn infer<'scope, 'env, E, K>(
                     complete_or_fail(photo.id, reply)
                 }
                 Decoded::Failed { photo, error } => failed_decode(&photo, error),
+                Decoded::TimedOut { photo } => decode_timed_out(&photo),
             };
             if tx.send(job).is_err() {
                 return;
@@ -397,6 +542,7 @@ fn infer<'scope, 'env, E, K>(
     for item in rx {
         let job = match item {
             Decoded::Failed { photo, error } => failed_decode(&photo, error),
+            Decoded::TimedOut { photo } => decode_timed_out(&photo),
             Decoded::Image { photo, .. } if halt.load(Ordering::SeqCst) => {
                 WriteJob::Release { id: photo.id }
             }

@@ -534,3 +534,141 @@ fn photos_of_an_unplugged_root_stay_pending_not_missing_and_resume_later() {
     let counts = run_fast(&store, &FakeDecoder::new(), &RecordingSink::new());
     assert_eq!(counts.done, 4);
 }
+
+// ------------------------------------------------------- decode watchdog
+
+fn counts_of(store: &FakeStore) -> StatusCounts {
+    store.counts().expect("counts")
+}
+
+#[test]
+fn a_decode_that_blocks_fails_only_that_photo_and_the_pipeline_goes_on() {
+    let store = FakeStore::new();
+    let ids = store.add_photos(6);
+    let gate = Gate::new();
+    let sink = RecordingSink::new();
+    let config = watchdog_cfg(40);
+    let decoder = FakeDecoder::new().hang_on("p001.jpg", &gate);
+
+    let counts = thread::scope(|s| {
+        let handle = s.spawn(|| {
+            let mut engine = FakeEngine::new();
+            Runner::run(
+                &store,
+                &decoder,
+                &mut engine,
+                &sink,
+                &RunControl::new(),
+                &config,
+            )
+            .expect("run")
+        });
+        // The other five photos finish while the decode is still blocked.
+        wait_until("the other photos", || counts_of(&store).done == 5);
+        wait_until("the watchdog", || {
+            sink.any(|e| matches!(e, ProgressEvent::WatchdogFired { photo, .. } if *photo == ids[1]))
+        });
+        gate.open(); // lets the blocked call (and so the run) end
+        handle.join().expect("runner thread")
+    });
+
+    let hung = store.photo(ids[1]);
+    assert_eq!((hung.status, hung.attempts), (PhotoStatus::Pending, 1));
+    assert_eq!(hung.last_error.as_deref(), Some("timed out"));
+    assert_eq!((counts.done, counts.failed, counts.processing), (5, 0, 0));
+    assert!(!sink.any(|e| matches!(
+        e,
+        ProgressEvent::WatchdogFired {
+            engine_stuck: true,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn a_decode_that_blocks_on_a_dead_drive_leaves_its_photos_pending() {
+    let store = FakeStore::new();
+    let ids = store.add_photos(6);
+    let gate = Gate::new();
+    let sink = RecordingSink::new();
+    let config = watchdog_cfg(40);
+    let decoder = FakeDecoder::new()
+        .hang_on("p001.jpg", &gate)
+        .with_root_gone();
+
+    let counts = thread::scope(|s| {
+        let handle = s.spawn(|| {
+            let mut engine = FakeEngine::new();
+            Runner::run(
+                &store,
+                &decoder,
+                &mut engine,
+                &sink,
+                &RunControl::new(),
+                &config,
+            )
+            .expect("run")
+        });
+        wait_until("the drive to be reported", || {
+            sink.any(|e| matches!(e, ProgressEvent::RootUnavailable { .. }))
+        });
+        wait_until("nothing in flight", || counts_of(&store).processing == 0);
+        gate.open();
+        handle.join().expect("runner thread")
+    });
+
+    let hung = store.photo(ids[1]);
+    assert_eq!((hung.status, hung.attempts), (PhotoStatus::Pending, 0));
+    assert_eq!((counts.failed, counts.processing), (0, 0));
+    assert_eq!(counts.done + counts.pending, 6);
+    let announced = sink
+        .events()
+        .iter()
+        .filter(|e| matches!(e, ProgressEvent::RootUnavailable { .. }))
+        .count();
+    assert_eq!(announced, 1, "once per root");
+}
+
+#[test]
+fn a_dead_drive_costs_one_wait_not_one_per_photo() {
+    let store = FakeStore::new();
+    store.add_photos(40);
+    let gate = Gate::new();
+    // Every photo would block, but once the drive is known to be gone the rest are
+    // handed back without a decode attempt.
+    let mut decoder = FakeDecoder::new().with_root_gone();
+    for i in 0..40 {
+        decoder = decoder.hang_on(&format!("p{i:03}.jpg"), &gate);
+    }
+    let sink = RecordingSink::new();
+    let config = RunConfig {
+        decode_threads: 2,
+        ..watchdog_cfg(60)
+    };
+    let started = Instant::now();
+    let counts = thread::scope(|s| {
+        let handle = s.spawn(|| {
+            let mut engine = FakeEngine::new();
+            Runner::run(
+                &store,
+                &decoder,
+                &mut engine,
+                &sink,
+                &RunControl::new(),
+                &config,
+            )
+            .expect("run")
+        });
+        wait_until("everything handed back", || {
+            let c = counts_of(&store);
+            store.claimed_total() == 40 && c.processing == 0 && c.pending == 40
+        });
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "waited once per decode worker, not once per photo"
+        );
+        gate.open();
+        handle.join().expect("runner thread")
+    });
+    assert_eq!((counts.pending, counts.failed, counts.done), (40, 0, 0));
+}

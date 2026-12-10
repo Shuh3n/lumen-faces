@@ -107,6 +107,10 @@ impl FastPhotoDecoder {
 }
 
 impl PhotoDecoder for FastPhotoDecoder {
+    fn root_reachable(&self, root: lumen_core::ids::RootId) -> bool {
+        (self.resolver)(root).is_some_and(|path| path.is_dir())
+    }
+
     fn decode(&self, location: &PhotoLocation) -> Result<DecodedImage, DecodeError> {
         let root = (self.resolver)(location.root_id).ok_or(DecodeError::NotFound)?;
         // A whole root that is gone (drive unplugged) is not "photo missing".

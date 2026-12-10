@@ -48,6 +48,14 @@ pub enum DecodeError {
 
 /// Decodes photos. Called concurrently from several worker threads.
 pub trait PhotoDecoder: Send + Sync {
+    /// Whether the library root can be reached right now. The runner asks after a decode
+    /// call blocked past the watchdog limit, to tell a dead drive (the photo waits) from a
+    /// photo that simply cannot be read (the photo fails). It may itself block; the runner
+    /// does not wait for it for long. By default every root is reachable.
+    fn root_reachable(&self, _root: RootId) -> bool {
+        true
+    }
+
     /// Decodes the photo at `location`.
     fn decode(&self, location: &PhotoLocation) -> Result<DecodedImage, DecodeError>;
 }

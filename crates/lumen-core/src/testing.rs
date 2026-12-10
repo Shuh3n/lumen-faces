@@ -724,6 +724,8 @@ impl EnrollmentStore for FakeStore {
 #[derive(Debug, Default)]
 pub struct FakeDecoder {
     script: HashMap<String, DecodeError>,
+    hang_on: HashMap<String, Arc<Gate>>,
+    root_gone: bool,
 }
 
 impl FakeDecoder {
@@ -753,6 +755,18 @@ impl FakeDecoder {
         self.fail(rel_path, DecodeError::Corrupt("scripted".into()))
     }
 
+    /// Makes decoding `rel_path` block until `gate` opens (a read that never returns).
+    pub fn hang_on(mut self, rel_path: &str, gate: &Arc<Gate>) -> Self {
+        self.hang_on.insert(rel_path.to_owned(), Arc::clone(gate));
+        self
+    }
+
+    /// The library root answers no more: `root_reachable` says no.
+    pub fn with_root_gone(mut self) -> Self {
+        self.root_gone = true;
+        self
+    }
+
     /// Makes `rel_path` report `Unsupported`.
     pub fn unsupported(self, rel_path: &str) -> Self {
         self.fail(rel_path, DecodeError::Unsupported("scripted".into()))
@@ -760,7 +774,14 @@ impl FakeDecoder {
 }
 
 impl PhotoDecoder for FakeDecoder {
+    fn root_reachable(&self, _root: crate::ids::RootId) -> bool {
+        !self.root_gone
+    }
+
     fn decode(&self, location: &PhotoLocation) -> Result<DecodedImage, DecodeError> {
+        if let Some(gate) = self.hang_on.get(&location.rel_path) {
+            gate.wait();
+        }
         if let Some(err) = self.script.get(&location.rel_path) {
             return Err(err.clone());
         }
