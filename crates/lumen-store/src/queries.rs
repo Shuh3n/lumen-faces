@@ -229,7 +229,8 @@ pub(crate) const FACE_REF: &str = "SELECT f.id, f.photo_id, f.bbox_x, f.bbox_y, 
 pub(crate) const FACES_DELETE_ALL: &str = "DELETE FROM faces";
 pub(crate) const SAMPLES_DELETE_ALL: &str = "DELETE FROM enrollment_samples";
 pub(crate) const UNNAMED_LETTERS_ALL: &str = "SELECT face_id, letter FROM unnamed_letters";
-pub(crate) const UNNAMED_LETTERS_UPSERT: &str = "INSERT INTO unnamed_letters(face_id, letter) VALUES (?1, ?2)
+pub(crate) const UNNAMED_LETTERS_UPSERT: &str =
+    "INSERT INTO unnamed_letters(face_id, letter) VALUES (?1, ?2)
      ON CONFLICT(face_id) DO UPDATE SET letter = excluded.letter";
 pub(crate) const UNNAMED_LETTERS_DELETE_ALL: &str = "DELETE FROM unnamed_letters";
 pub(crate) const FACES_COUNT: &str = "SELECT COUNT(*) FROM faces";

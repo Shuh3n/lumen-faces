@@ -116,8 +116,11 @@ fn export(
     by_photo.sort_by_key(|photos| (std::cmp::Reverse(photos.len()), photos[0]));
 
     std::fs::create_dir_all(dir).expect("create export dir");
-    println!("
-== exported to {} ==", dir.display());
+    println!(
+        "
+== exported to {} ==",
+        dir.display()
+    );
     let mut folders: Vec<(String, Vec<usize>)> = by_photo
         .into_iter()
         .enumerate()
@@ -139,7 +142,11 @@ fn export(
             .iter()
             .map(|&p| files[p].file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
-        println!("  {name:<16} {:>2} photos: {}", photos.len(), names.join(", "));
+        println!(
+            "  {name:<16} {:>2} photos: {}",
+            photos.len(),
+            names.join(", ")
+        );
     }
 }
 
@@ -255,8 +262,10 @@ fn main() {
         .collect();
     let mut entries: Vec<Entry> = Vec::new();
 
-    println!("
-== detection ==");
+    println!(
+        "
+== detection =="
+    );
     for (photo, (path, stem)) in files.iter().zip(&stems).enumerate() {
         let img = match decoder.decode_path(path) {
             Ok(img) => img,
@@ -290,7 +299,11 @@ fn main() {
                 Some(f.detection.bbox.x) == main
             };
             if keep {
-                entries.push(Entry { label, photo, face: f });
+                entries.push(Entry {
+                    label,
+                    photo,
+                    face: f,
+                });
             }
         }
         println!(
@@ -310,25 +323,35 @@ fn main() {
             if i == j || entries[i].photo == entries[j].photo {
                 continue;
             }
-            sim[i][j] = entries[i].face.embedding.cosine(&entries[j].face.embedding).ok();
+            sim[i][j] = entries[i]
+                .face
+                .embedding
+                .cosine(&entries[j].face.embedding)
+                .ok();
         }
     }
 
     if args.all_faces {
-        println!("
-== best match of each face in another photo ==");
+        println!(
+            "
+== best match of each face in another photo =="
+        );
         for i in 0..n {
             let best = (0..n)
                 .filter_map(|j| sim[i][j].map(|s| (j, s)))
                 .max_by(|a, b| a.1.total_cmp(&b.1));
             match best {
-                Some((j, s)) => println!("{:>6} -> {:<6} {s:.2}", entries[i].label, entries[j].label),
+                Some((j, s)) => {
+                    println!("{:>6} -> {:<6} {s:.2}", entries[i].label, entries[j].label)
+                }
                 None => println!("{:>6} -> (none)", entries[i].label),
             }
         }
     } else {
-        println!("
-== similarity of the largest face (cosine) ==");
+        println!(
+            "
+== similarity of the largest face (cosine) =="
+        );
         print!("{:>6}", "");
         for e in &entries {
             print!("{:>7}", e.label);
@@ -348,8 +371,10 @@ fn main() {
     }
 
     for t in &args.thresholds {
-        println!("
-== groups at >= {t:.2} ==");
+        println!(
+            "
+== groups at >= {t:.2} =="
+        );
         for g in groups(n, &sim, *t) {
             let members: Vec<&str> = g.iter().map(|&i| entries[i].label.as_str()).collect();
             println!("  [{}]", members.join(", "));

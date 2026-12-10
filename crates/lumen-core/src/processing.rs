@@ -117,10 +117,18 @@ impl Default for RunConfig {
 }
 
 enum Decoded {
-    Image { photo: Photo, image: DecodedImage },
-    Failed { photo: Photo, error: DecodeError },
+    Image {
+        photo: Photo,
+        image: DecodedImage,
+    },
+    Failed {
+        photo: Photo,
+        error: DecodeError,
+    },
     /// The decode blocked past the watchdog limit.
-    TimedOut { photo: Photo },
+    TimedOut {
+        photo: Photo,
+    },
 }
 
 enum WriteJob {

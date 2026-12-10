@@ -184,7 +184,8 @@ fn a_new_group_after_naming_gets_a_fresh_letter_and_the_old_ones_stay() {
         let root = s.roots().expect("roots")[0].id;
         for i in 0..4 {
             let rel = format!("late_{i}.jpg");
-            s.upsert_scanned_photo(root, &rel, key(100 + i)).expect("upsert");
+            s.upsert_scanned_photo(root, &rel, key(100 + i))
+                .expect("upsert");
             let id = s
                 .photo_by_rel_path(root, &rel)
                 .expect("lookup")

@@ -566,7 +566,9 @@ fn a_decode_that_blocks_fails_only_that_photo_and_the_pipeline_goes_on() {
         // The other five photos finish while the decode is still blocked.
         wait_until("the other photos", || counts_of(&store).done == 5);
         wait_until("the watchdog", || {
-            sink.any(|e| matches!(e, ProgressEvent::WatchdogFired { photo, .. } if *photo == ids[1]))
+            sink.any(
+                |e| matches!(e, ProgressEvent::WatchdogFired { photo, .. } if *photo == ids[1]),
+            )
         });
         gate.open(); // lets the blocked call (and so the run) end
         handle.join().expect("runner thread")
