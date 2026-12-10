@@ -17,7 +17,7 @@ runs:
           $archive = Join-Path $tools $file
           Invoke-WebRequest "https://github.com/$($t.Repo)/releases/download/$($t.Version)/$file" -OutFile $archive
           $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
-          if ($actual -ne $t.Sha256) { throw "$file: SHA-256 mismatch ($actual)" }
+          if ($actual -ne $t.Sha256) { throw "${file}: SHA-256 mismatch ($actual)" }
           tar -xzf $archive -C $tools
           Add-Content $env:GITHUB_PATH (Join-Path $tools "$($t.Name)-$($t.Version)-x86_64-pc-windows-msvc")
         }
