@@ -26,6 +26,13 @@ pub mod code {
     pub const ENGINE_FAILED: &str = "engine_failed";
     pub const MODEL_MISMATCH: &str = "model_mismatch";
     pub const NOT_ENOUGH_ANSWERS: &str = "not_enough_answers";
+    pub const NO_SPACE: &str = "no_space";
+    pub const NOTHING_TO_EXPORT: &str = "nothing_to_export";
+    pub const EXPORT_INSIDE_PHOTOS: &str = "export_inside_photos";
+    pub const EXPORT_NOT_WRITABLE: &str = "export_not_writable";
+    pub const PERSON_NOT_FOUND: &str = "person_not_found";
+    pub const FOLDER_NOT_ALLOWED: &str = "folder_not_allowed";
+    pub const CANNOT_OPEN_FOLDER: &str = "cannot_open_folder";
     pub const FILES: &str = "files";
     pub const DATABASE: &str = "database";
     pub const INTERNAL: &str = "internal";
@@ -128,6 +135,62 @@ impl AppError {
         )
     }
 
+    /// The drive has no room for what was asked.
+    pub fn no_space() -> Self {
+        Self::new(
+            code::NO_SPACE,
+            "There isn't enough free space on that drive. Free some space or choose another drive, then try again.",
+        )
+    }
+
+    /// Nothing was ticked in the export screen.
+    pub fn nothing_to_export() -> Self {
+        Self::new(
+            code::NOTHING_TO_EXPORT,
+            "Choose at least one thing to make: a folder per person, collages or zip files.",
+        )
+    }
+
+    /// The destination is one of the folders with the event photos.
+    pub fn export_inside_photos() -> Self {
+        Self::new(
+            code::EXPORT_INSIDE_PHOTOS,
+            "Choose another place to save. That folder holds your event photos, and the copies would get mixed in with them.",
+        )
+    }
+
+    /// Nothing can be written in the destination.
+    pub fn export_not_writable() -> Self {
+        Self::new(
+            code::EXPORT_NOT_WRITABLE,
+            "Lumen can't save files in that folder. Choose another one, like a folder on your desktop or on a USB drive.",
+        )
+    }
+
+    /// The person chosen for the export is gone.
+    pub fn person_not_found() -> Self {
+        Self::new(
+            code::PERSON_NOT_FOUND,
+            "That person is no longer in the project.",
+        )
+    }
+
+    /// Asked to open a folder Lumen did not save photos in.
+    pub fn folder_not_allowed() -> Self {
+        Self::new(
+            code::FOLDER_NOT_ALLOWED,
+            "Lumen can only open the folder where it saved your photos.",
+        )
+    }
+
+    /// The system could not show the folder.
+    pub fn cannot_open_folder() -> Self {
+        Self::new(
+            code::CANNOT_OPEN_FOLDER,
+            "Lumen could not open that folder. You can find it in your files.",
+        )
+    }
+
     /// Reading or writing files failed.
     pub fn files() -> Self {
         Self::new(
@@ -159,6 +222,21 @@ fn log_detail(error: AppError, detail: &dyn fmt::Display) -> AppError {
     error
 }
 
+impl From<lumen_export::ExportError> for AppError {
+    fn from(e: lumen_export::ExportError) -> Self {
+        use lumen_export::ExportError;
+        let mapped = match &e {
+            ExportError::Store(_) => Self::database(),
+            ExportError::LowDiskSpace(_) => Self::no_space(),
+            ExportError::Io { .. } => Self::files(),
+            ExportError::Decode { .. } | ExportError::Render(_) | ExportError::Invalid(_) => {
+                Self::internal()
+            }
+        };
+        log_detail(mapped, &e)
+    }
+}
+
 impl From<ProjectError> for AppError {
     fn from(e: ProjectError) -> Self {
         let mapped = match &e {
@@ -183,7 +261,10 @@ impl From<ProjectError> for AppError {
 
 impl From<StoreError> for AppError {
     fn from(e: StoreError) -> Self {
-        log_detail(Self::database(), &e)
+        match e {
+            StoreError::LowDiskSpace(_) => log_detail(Self::no_space(), &e),
+            _ => log_detail(Self::database(), &e),
+        }
     }
 }
 
@@ -227,6 +308,18 @@ mod tests {
             AppError::engine_failed(),
             AppError::model_mismatch(),
             AppError::not_enough_answers(),
+            AppError::no_space(),
+            AppError::nothing_to_export(),
+            AppError::export_inside_photos(),
+            AppError::export_not_writable(),
+            AppError::person_not_found(),
+            AppError::folder_not_allowed(),
+            AppError::cannot_open_folder(),
+            lumen_export::ExportError::Io {
+                context: "write C:/out/Ana/a.jpg".into(),
+                message: "Access is denied. (os error 5)".into(),
+            }
+            .into(),
             AppError::files(),
             AppError::database(),
             AppError::internal(),

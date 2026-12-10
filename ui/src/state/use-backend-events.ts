@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { api, events } from "../api";
 import { runMatch } from "../features/results/run-match";
 import { type JobEvent, useJobStore } from "./job-store";
-import { refreshSummary } from "./queries";
+import { queryKeys, refreshSummary } from "./queries";
 
 /**
  * Connects backend events to the job store for the whole app lifetime, and restores the live
@@ -34,6 +34,13 @@ export function useBackendEvents(): void {
         forward({ type: "process-finished", payload: e.payload }, true);
         void runMatch(client);
       }),
+      events.exportProgress.listen((e) => forward({ type: "export-progress", payload: e.payload })),
+      events.exportState.listen((e) => forward({ type: "export-state", payload: e.payload })),
+      events.exportFinished.listen((e) => {
+        forward({ type: "export-finished", payload: e.payload });
+        // What is left to continue, and where the last export went, changed.
+        void client.invalidateQueries({ queryKey: queryKeys.lastExport });
+      }),
       events.engineReady.listen((e) => forward({ type: "engine-ready", payload: e.payload })),
       events.engineFallback.listen((e) => forward({ type: "engine-fallback", payload: e.payload })),
       events.jobError.listen((e) => forward({ type: "job-error", payload: e.payload }, true)),
@@ -46,9 +53,9 @@ export function useBackendEvents(): void {
     });
 
     // A reload during a run: ask what is happening instead of assuming nothing is.
-    void Promise.all([api.runState(), api.currentJob(), api.engineStatus()]).then(
-      ([runState, job, engine]) => {
-        if (!disposed) dispatch({ type: "hydrate", runState, job, engine });
+    void Promise.all([api.runState(), api.currentJob(), api.engineStatus(), api.exportState()]).then(
+      ([runState, job, engine, exportState]) => {
+        if (!disposed) dispatch({ type: "hydrate", runState, job, engine, exportState });
       },
       () => {
         // Nothing to restore (no project yet): the store keeps its idle defaults.

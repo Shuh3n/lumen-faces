@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ProjectSummary } from "../../api";
-import { deriveSteps, stepIsWorking } from "./steps";
+import { deriveSteps, type ShareInput, stepIsWorking } from "./steps";
 
 type Input = Pick<ProjectSummary, "peopleCount" | "counts" | "decisions">;
 
@@ -19,8 +19,10 @@ describe("deriveSteps", () => {
       people: "todo",
       photos: "todo",
       results: "todo",
+      share: "todo",
       current: "people",
       resultsToCheck: false,
+      shareUnfinished: false,
     });
   });
 
@@ -79,7 +81,8 @@ describe("deriveSteps", () => {
       people: "done",
       photos: "done",
       results: "done",
-      current: "results",
+      // Everything is checked, so the next thing to do is share.
+      current: "share",
       resultsToCheck: false,
     });
   });
@@ -115,12 +118,65 @@ describe("deriveSteps", () => {
   });
 });
 
+describe("deriveSteps: share", () => {
+  const ready = summary({
+    peopleCount: 3,
+    counts: { ...none, done: 10, total: 10 },
+    decisions: { ...noDecisions, auto: 20, review: 0, unknown: 4 },
+  });
+  const exported: ShareInput = { hasExport: true, unfinished: false };
+
+  it("becomes the step to do once every face is checked", () => {
+    expect(deriveSteps(ready, idle)).toMatchObject({ results: "done", share: "todo", current: "share" });
+  });
+
+  it("stays after results while faces are still to check", () => {
+    const toCheck = summary({ ...ready, decisions: { ...noDecisions, auto: 20, review: 2 } });
+    expect(deriveSteps(toCheck, idle)).toMatchObject({ results: "inProgress", share: "todo", current: "results" });
+  });
+
+  it("is done after an export that finished, and stays the last card", () => {
+    expect(deriveSteps(ready, idle, exported)).toMatchObject({ share: "done", current: "share", shareUnfinished: false });
+  });
+
+  it("is still done when an export was made while some faces were left to check", () => {
+    const toCheck = summary({ ...ready, decisions: { ...noDecisions, auto: 20, review: 2 } });
+    expect(deriveSteps(toCheck, idle, exported).share).toBe("done");
+  });
+
+  it("is open, and flagged, while an export waits to be continued", () => {
+    const steps = deriveSteps(ready, idle, { hasExport: true, unfinished: true });
+    expect(steps).toMatchObject({ share: "inProgress", shareUnfinished: true, current: "share" });
+  });
+
+  it("is in progress, and the current step, while an export runs or is paused", () => {
+    for (const exportState of ["starting", "running", "paused", "stopping"] as const) {
+      expect(deriveSteps(ready, { activeJob: "export", runState: "idle", exportState })).toMatchObject({
+        share: "inProgress",
+        current: "share",
+        shareUnfinished: false,
+      });
+    }
+  });
+
+  it("does not hide the search for people when both look alive", () => {
+    const steps = deriveSteps(ready, { activeJob: "process", runState: "running", exportState: "idle" });
+    expect(steps.current).toBe("photos");
+  });
+});
+
 describe("stepIsWorking", () => {
   it("is true only while the step's own job really runs", () => {
     expect(stepIsWorking("people", { activeJob: "enroll", runState: "idle" })).toBe(true);
     expect(stepIsWorking("photos", { activeJob: "scan", runState: "idle" })).toBe(true);
     expect(stepIsWorking("photos", { activeJob: "process", runState: "running" })).toBe(true);
     expect(stepIsWorking("results", { activeJob: "match", runState: "idle" })).toBe(true);
+  });
+
+  it("is true for sharing only while the export really runs", () => {
+    expect(stepIsWorking("share", { activeJob: "export", runState: "idle", exportState: "running" })).toBe(true);
+    expect(stepIsWorking("share", { activeJob: "export", runState: "idle", exportState: "paused" })).toBe(false);
+    expect(stepIsWorking("share", { activeJob: null, runState: "idle", exportState: "idle" })).toBe(false);
   });
 
   it("is false when idle or paused", () => {

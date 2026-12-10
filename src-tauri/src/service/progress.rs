@@ -4,10 +4,13 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use lumen_core::export::{ExportEvent, ExportSink};
 use lumen_core::ports::{ProgressEvent, ProgressSink};
 use lumen_ingest::scan::ScanObserver;
 
-use super::events::{AppEvent, EngineFallback, EventSink, ProcessProgress, ScanProgress};
+use super::events::{
+    AppEvent, EngineFallback, EventSink, ExportProgress, ProcessProgress, ScanProgress,
+};
 use std::sync::Arc;
 
 /// At most 10 progress events per second.
@@ -58,15 +61,32 @@ pub fn rate_and_eta(
     (Some(rate), Some(remaining / rate))
 }
 
+/// Working time of a run: wall time without the pauses.
 #[derive(Default)]
-struct Clock {
+pub struct Clock {
     started: Option<Instant>,
     paused_at: Option<Instant>,
     paused_total: Duration,
 }
 
 impl Clock {
-    fn active(&self, now: Instant) -> Duration {
+    pub fn start(&mut self, now: Instant) {
+        self.started = Some(now);
+    }
+
+    pub fn pause(&mut self, now: Instant) {
+        if self.paused_at.is_none() {
+            self.paused_at = Some(now);
+        }
+    }
+
+    pub fn resume(&mut self, now: Instant) {
+        if let Some(at) = self.paused_at.take() {
+            self.paused_total += now.saturating_duration_since(at);
+        }
+    }
+
+    pub fn active(&self, now: Instant) -> Duration {
         let Some(start) = self.started else {
             return Duration::ZERO;
         };
@@ -168,6 +188,118 @@ impl ProgressSink for ProcessSink {
                 }
             }
             ProgressEvent::Finished { .. } => self.send(true),
+            // Reported by the runner for the log; the window learns about these through the
+            // photos left pending / failed, not through a message of their own.
+            ProgressEvent::RootUnavailable { .. } | ProgressEvent::WatchdogFired { .. } => {}
+        }
+    }
+}
+
+#[derive(Default)]
+struct ExportTally {
+    total: usize,
+    done: usize,
+    /// Files already made before this call (a resumed export).
+    first_done: usize,
+    failed: usize,
+    person: Option<String>,
+}
+
+/// Turns the exporter's events into throttled `export-progress` events. The clock is shared
+/// with whoever sees pauses, so the time left does not count the time spent paused.
+pub struct ExportProgressSink {
+    out: Arc<dyn EventSink>,
+    throttle: Throttle,
+    clock: Arc<Mutex<Clock>>,
+    tally: Mutex<ExportTally>,
+}
+
+impl ExportProgressSink {
+    pub fn new(out: Arc<dyn EventSink>, interval: Duration, clock: Arc<Mutex<Clock>>) -> Self {
+        Self {
+            out,
+            throttle: Throttle::new(interval),
+            clock,
+            tally: Mutex::new(ExportTally::default()),
+        }
+    }
+
+    fn snapshot(&self) -> Option<ExportProgress> {
+        let tally = self.tally.lock().ok()?;
+        let active = self
+            .clock
+            .lock()
+            .map_or(Duration::ZERO, |c| c.active(Instant::now()));
+        // A failed file took its time too, and it is not waiting any more.
+        let attempted = tally.done.saturating_sub(tally.first_done) + tally.failed;
+        let planned = tally.total.saturating_sub(tally.first_done);
+        let (_, eta_seconds) = rate_and_eta(attempted, planned, active);
+        Some(ExportProgress {
+            done: tally.done,
+            total: tally.total,
+            failed: tally.failed,
+            person_name: tally.person.clone(),
+            eta_seconds,
+        })
+    }
+
+    fn send(&self, force: bool) {
+        if (force || self.throttle.ready(Instant::now()))
+            && let Some(progress) = self.snapshot()
+        {
+            self.out.emit(AppEvent::ExportProgress(progress));
+        }
+    }
+
+    fn update(&self, change: impl FnOnce(&mut ExportTally)) {
+        if let Ok(mut tally) = self.tally.lock() {
+            change(&mut tally);
+        }
+    }
+}
+
+impl ExportSink for ExportProgressSink {
+    fn emit(&self, event: ExportEvent) {
+        match event {
+            ExportEvent::Planned { total, done, .. } => {
+                self.update(|t| {
+                    t.total = total;
+                    t.done = done;
+                    t.first_done = done;
+                });
+                if let Ok(mut clock) = self.clock.lock() {
+                    clock.start(Instant::now());
+                }
+                self.send(true);
+            }
+            ExportEvent::ItemDone {
+                person_name,
+                done,
+                total,
+                ..
+            } => {
+                self.update(|t| {
+                    t.done = done;
+                    t.total = total;
+                    t.person = Some(person_name);
+                });
+                self.send(false);
+            }
+            ExportEvent::ItemFailed {
+                person_name,
+                done,
+                total,
+                ..
+            } => {
+                self.update(|t| {
+                    t.done = done;
+                    t.total = total;
+                    t.failed += 1;
+                    t.person = Some(person_name);
+                });
+                self.send(false);
+            }
+            ExportEvent::Finished { .. } => self.send(true),
         }
     }
 }
@@ -270,6 +402,96 @@ mod tests {
     fn rate_and_eta_are_unknown_before_the_first_photo() {
         assert_eq!(rate_and_eta(0, 100, Duration::from_secs(5)), (None, None));
         assert_eq!(rate_and_eta(5, 100, Duration::ZERO), (None, None));
+    }
+
+    #[derive(Default)]
+    struct Collect(Mutex<Vec<ExportProgress>>);
+
+    impl EventSink for Collect {
+        fn emit(&self, event: AppEvent) {
+            if let AppEvent::ExportProgress(p) = event {
+                self.0.lock().expect("collect").push(p);
+            }
+        }
+    }
+
+    fn export_sink(interval: Duration) -> (Arc<Collect>, ExportProgressSink) {
+        let out = Arc::new(Collect::default());
+        let sink = ExportProgressSink::new(
+            Arc::clone(&out) as Arc<dyn EventSink>,
+            interval,
+            Arc::new(Mutex::new(Clock::default())),
+        );
+        (out, sink)
+    }
+
+    fn item_done(done: usize, total: usize) -> ExportEvent {
+        ExportEvent::ItemDone {
+            person: lumen_core::ids::PersonId(1),
+            person_name: "Ana".to_owned(),
+            kind: lumen_core::export::ExportKind::File,
+            done,
+            total,
+        }
+    }
+
+    fn planned(total: usize, done: usize) -> ExportEvent {
+        ExportEvent::Planned {
+            run: lumen_core::export::ExportRunId(1),
+            total,
+            done,
+            resumed: done > 0,
+        }
+    }
+
+    #[test]
+    fn a_thousand_exported_files_in_a_burst_make_a_handful_of_events() {
+        let (out, sink) = export_sink(PROGRESS_INTERVAL);
+        sink.emit(planned(1000, 0));
+        for done in 1..=1000 {
+            sink.emit(item_done(done, 1000));
+        }
+        sink.emit(ExportEvent::Finished {
+            run: lumen_core::export::ExportRunId(1),
+            counts: lumen_core::export::ExportCounts {
+                pending: 0,
+                done: 1000,
+                failed: 0,
+            },
+            stopped: false,
+        });
+        let events = out.0.lock().expect("collect");
+        assert!(events.len() <= 5, "{} events", events.len());
+        let last = events.last().expect("a last event");
+        assert_eq!((last.done, last.total), (1000, 1000));
+        assert_eq!(last.person_name.as_deref(), Some("Ana"));
+    }
+
+    #[test]
+    fn export_progress_starts_where_a_resumed_export_left_off_and_has_no_eta_yet() {
+        let (out, sink) = export_sink(PROGRESS_INTERVAL);
+        sink.emit(planned(50, 20));
+        let events = out.0.lock().expect("collect");
+        assert_eq!((events[0].done, events[0].total), (20, 50));
+        assert_eq!(events[0].eta_seconds, None);
+        assert_eq!(events[0].person_name, None);
+    }
+
+    #[test]
+    fn failed_files_are_counted_and_do_not_move_the_bar() {
+        let (out, sink) = export_sink(Duration::ZERO);
+        sink.emit(planned(10, 0));
+        sink.emit(ExportEvent::ItemFailed {
+            person: lumen_core::ids::PersonId(1),
+            person_name: "Ana".to_owned(),
+            kind: lumen_core::export::ExportKind::File,
+            reason: "boom".to_owned(),
+            done: 0,
+            total: 10,
+        });
+        let events = out.0.lock().expect("collect");
+        let last = events.last().expect("event");
+        assert_eq!((last.done, last.failed), (0, 1));
     }
 
     #[test]

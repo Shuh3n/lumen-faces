@@ -1,9 +1,9 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronRight, Undo2, UserX } from "lucide-react";
+import { ArrowLeft, ChevronRight, Share2, Undo2, UserX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, type GalleryItemDto, type PersonDto } from "../../api";
+import { api, type GalleryItemDto, type PersonDto, type ProjectSummary } from "../../api";
 import { ErrorBanner } from "../../components/error-banner";
 import { Thumb } from "../../components/thumb";
 import { Button } from "../../components/ui/button";
@@ -11,6 +11,7 @@ import { Callout } from "../../components/ui/callout";
 import { Spinner } from "../../components/ui/spinner";
 import { toUserError } from "../../lib/errors";
 import { queryKeys, refreshSummary } from "../../state/queries";
+import { useShareStore } from "../../state/share-store";
 
 const PAGE_SIZE = 24;
 
@@ -63,7 +64,7 @@ export function PeopleGalleryScreen({ onLeave }: PeopleGalleryScreenProps) {
       </header>
       <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:py-8">
         {selected ? (
-          <PersonPhotos person={selected} />
+          <PersonPhotos person={selected} onLeave={onLeave} />
         ) : (
           <PeopleList onSelect={setSelected} focusPerson={returnedFrom} />
         )}
@@ -138,7 +139,7 @@ function PeopleList({ onSelect, focusPerson }: { onSelect: (person: PersonDto) =
 
 // ------------------------------------------------------------------- photos
 
-function PersonPhotos({ person }: { person: PersonDto }) {
+function PersonPhotos({ person, onLeave }: { person: PersonDto; onLeave: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -244,6 +245,20 @@ function PersonPhotos({ person }: { person: PersonDto }) {
           </h1>
           <p className="text-muted">{t("peopleGallery.photoCount", { count: total })}</p>
         </div>
+        {total > 0 && (
+          <Button
+            className="sm:ml-auto"
+            onClick={() => {
+              // Back on the project home, the share step opens with only this person chosen.
+              const name = client.getQueryData<ProjectSummary>(queryKeys.summary)?.name ?? "";
+              useShareStore.getState().exportOnly({ id: person.id, name: person.name }, name);
+              onLeave();
+            }}
+          >
+            <Share2 aria-hidden />
+            {t("peopleGallery.exportOne", { name: person.name })}
+          </Button>
+        )}
       </div>
 
       {problem && <Callout tone="error">{t("peopleGallery.removeFailed")}</Callout>}

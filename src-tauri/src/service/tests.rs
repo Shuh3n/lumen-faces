@@ -20,9 +20,23 @@ use super::events::{
 };
 use super::*;
 
+mod export;
 mod review;
 
 // ------------------------------------------------------------------ helpers
+
+/// Remembers which folders the service asked to open.
+#[derive(Default)]
+struct RecordingOpener {
+    opened: Mutex<Vec<PathBuf>>,
+}
+
+impl FolderOpener for RecordingOpener {
+    fn open(&self, dir: &Path) -> Result<(), AppError> {
+        self.opened.lock().expect("opener").push(dir.to_owned());
+        Ok(())
+    }
+}
 
 #[derive(Default)]
 struct RecordingSink {
@@ -174,26 +188,46 @@ struct Harness {
     sink: Arc<RecordingSink>,
     engines: Arc<TestEngines>,
     awake: Arc<CountingAwake>,
+    opener: Arc<RecordingOpener>,
 }
 
 fn harness(engines: TestEngines, settings: Settings) -> Harness {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let sink = Arc::new(RecordingSink::default());
+    harness_with_sink(
+        engines,
+        settings,
+        Arc::clone(&sink) as Arc<dyn EventSink>,
+        sink,
+    )
+}
+
+/// `service_sink` is what the service reports to; `recorded` is what the tests read back
+/// (the same one, unless a test puts something in between).
+fn harness_with_sink(
+    engines: TestEngines,
+    settings: Settings,
+    service_sink: Arc<dyn EventSink>,
+    recorded: Arc<RecordingSink>,
+) -> Harness {
+    let tmp = tempfile::tempdir().expect("tempdir");
     let engines = Arc::new(engines);
     let awake = Arc::new(CountingAwake::default());
+    let opener = Arc::new(RecordingOpener::default());
     let service = AppService::new(Deps {
-        sink: Arc::clone(&sink) as Arc<dyn EventSink>,
+        sink: service_sink,
         engines: Arc::clone(&engines) as Arc<dyn EngineFactory>,
         keep_awake: Arc::clone(&awake) as Arc<dyn KeepAwake>,
+        opener: Arc::clone(&opener) as Arc<dyn FolderOpener>,
         recent_file: tmp.path().join("config").join("recent.json"),
         settings,
     });
     Harness {
         tmp,
         service,
-        sink,
+        sink: recorded,
         engines,
         awake,
+        opener,
     }
 }
 

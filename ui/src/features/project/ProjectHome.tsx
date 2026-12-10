@@ -8,11 +8,13 @@ import { Callout } from "../../components/ui/callout";
 import { toUserError, type UserError } from "../../lib/errors";
 import { scrollBehavior } from "../../lib/use-focus";
 import { useJobStore } from "../../state/job-store";
-import { setOpenProject } from "../../state/queries";
+import { setOpenProject, useLastExport } from "../../state/queries";
+import { useShareStore } from "../../state/share-store";
 import { hasProblems } from "../people/feedback";
 import { PeopleStep } from "../people/PeopleStep";
 import { PhotosStep } from "../photos/PhotosStep";
 import { ResultsStep } from "../results/ResultsStep";
+import { ShareStep } from "../share/ShareStep";
 import { StepCard } from "./StepCard";
 import { deriveSteps, type StepId, STEP_ORDER, type StepStatus, stepIsWorking } from "./steps";
 
@@ -30,11 +32,18 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
   const client = useQueryClient();
   const activeJob = useJobStore((s) => s.activeJob);
   const runState = useJobStore((s) => s.runState);
+  const exportState = useJobStore((s) => s.exportState);
+  const last = useLastExport();
+  const shareRequested = useShareStore((s) => s.requested);
   const [closeError, setCloseError] = useState<UserError | null>(null);
   // The card the person opened by hand; otherwise the one that needs attention now.
   const [chosen, setChosen] = useState<StepId | "none" | null>(null);
 
-  const steps = deriveSteps(summary, { activeJob, runState });
+  const steps = deriveSteps(
+    summary,
+    { activeJob, runState, exportState },
+    { hasExport: last.data != null, unfinished: last.data?.unfinished === true },
+  );
   const expanded: StepId | null = chosen === "none" ? null : (chosen ?? steps.current);
 
   // Step headings, so a hand-off can scroll to the next card and put focus on it.
@@ -67,11 +76,19 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
     setArrival(id);
   }
 
+  // "Export only Ana" from the people gallery: open the share step with that choice ready.
+  useEffect(() => {
+    if (!shareRequested) return;
+    useShareStore.getState().consumeRequest();
+    goTo("share");
+  }, [shareRequested]);
+
   async function closeProject() {
     setCloseError(null);
     try {
       await api.closeProject();
       useJobStore.getState().dispatch({ type: "reset" });
+      useShareStore.getState().reset();
       setOpenProject(client, null);
     } catch (error) {
       setCloseError(toUserError(error));
@@ -91,6 +108,11 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
       steps.results === "done" || steps.resultsToCheck
         ? t("steps.results.summary", { auto: summary.decisions.auto, review: summary.decisions.review })
         : t("steps.results.summaryNone"),
+    share: steps.shareUnfinished
+      ? t("steps.share.summaryUnfinished")
+      : steps.share === "done"
+        ? t("steps.share.summaryDone")
+        : t("steps.share.summaryNone"),
   };
 
   const status: Record<StepId, StepStatus> = steps;
@@ -98,6 +120,7 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
     people: t("steps.people.title"),
     photos: t("steps.photos.title"),
     results: t("steps.results.title"),
+    share: t("steps.share.title"),
   };
 
   return (
@@ -122,8 +145,14 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
             title={titles[id]}
             summary={summaries[id]}
             status={status[id]}
-            statusLabel={id === "results" && steps.resultsToCheck ? t("steps.status.toCheck") : undefined}
-            working={stepIsWorking(id, { activeJob, runState })}
+            statusLabel={
+              id === "results" && steps.resultsToCheck
+                ? t("steps.status.toCheck")
+                : id === "share" && steps.shareUnfinished
+                  ? t("steps.status.toContinue")
+                  : undefined
+            }
+            working={stepIsWorking(id, { activeJob, runState, exportState })}
             headingRef={(node) => {
               headings.current[id] = node;
             }}
@@ -140,8 +169,10 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
                 photosReady={steps.photos === "done"}
                 onReview={onOpenReview}
                 onOpenPeople={onOpenPeople}
+                onNext={() => goTo("share")}
               />
             )}
+            {id === "share" && <ShareStep summary={summary} onReview={onOpenReview} />}
           </StepCard>
         ))}
       </main>

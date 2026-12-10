@@ -13,6 +13,11 @@ import {
   type Decisions,
   type EnrolledPerson,
   type Events,
+  type ExportFailureDto,
+  type ExportFinished,
+  type ExportOptionsDto,
+  type ExportProgress,
+  type LastExportDto,
   installBackend,
   type JobError,
   type JobKind,
@@ -59,6 +64,9 @@ const bus = {
   engineReady: channel<{ target: string; fallbackReason?: string | null }>("engine-ready"),
   engineFallback: channel<{ reason: string }>("engine-fallback"),
   jobError: channel<JobError>("job-error"),
+  exportProgress: channel<ExportProgress>("export-progress"),
+  exportState: channel<{ state: RunStateDto }>("export-state"),
+  exportFinished: channel<ExportFinished>("export-finished"),
 };
 
 const events: Events = {
@@ -72,6 +80,9 @@ const events: Events = {
   engineReady: { listen: bus.engineReady.listen },
   engineFallback: { listen: bus.engineFallback.listen },
   jobError: { listen: bus.jobError.listen },
+  exportProgress: { listen: bus.exportProgress.listen },
+  exportState: { listen: bus.exportState.listen },
+  exportFinished: { listen: bus.exportFinished.listen },
 };
 
 // ------------------------------------------------------------------- state
@@ -187,6 +198,7 @@ function resetProject(dir: string, finished: boolean) {
     state.decisions = noDecisions;
   }
   review.reset({ people: state.people, review: state.decisions.review });
+  Object.assign(exp, { state: "idle" as RunStateDto, done: 0, failed: 0, total: 0, last: null });
   recent = [
     { dir, name: state.name, lastOpened: Math.floor(Date.now() / 1000), exists: true },
     ...recent.filter((project) => project.dir !== dir),
@@ -300,6 +312,77 @@ function startTicking() {
       clearInterval(timer);
       finishProcessing(false);
     }
+  }, TICK_MS);
+  state.timers.push(timer);
+}
+
+// ------------------------------------------------------------------ export
+
+const EXPORT_FILES = 100; // one per tick: about 10 s
+const EXPORT_FAILS_AT = 40;
+
+interface MockExport {
+  state: RunStateDto;
+  outDir: string;
+  options: ExportOptionsDto;
+  done: number;
+  failed: number;
+  total: number;
+  last: LastExportDto | null;
+}
+
+const exp: MockExport = {
+  state: "idle",
+  outDir: "",
+  options: { folders: true, collages: false, zips: false, collageLayout: "a4", splitZips: false, personId: null, eventName: "" },
+  done: 0,
+  failed: 0,
+  total: 0,
+  last: null,
+};
+
+function exportCounts() {
+  return { pending: exp.total - exp.done - exp.failed, done: exp.done, failed: exp.failed, total: exp.total };
+}
+
+function rememberExport(unfinished: boolean) {
+  exp.last = {
+    outDir: exp.outDir,
+    options: { ...exp.options },
+    counts: exportCounts(),
+    unfinished,
+    folderExists: true,
+  };
+}
+
+function finishExport(stopped: boolean) {
+  exp.state = "idle";
+  state.job = null;
+  rememberExport(stopped);
+  const failures: ExportFailureDto[] =
+    exp.failed > 0 ? [{ personName: "Lucia Diaz", kind: "file", reason: "originalMissing", count: exp.failed }] : [];
+  bus.exportFinished.emit({ counts: exportCounts(), stopped, outDir: exp.outDir, failures });
+  bus.exportState.emit({ state: "idle" });
+}
+
+function startExportTicking() {
+  const timer = setInterval(() => {
+    if (exp.state !== "running") return;
+    if (exp.done + exp.failed >= exp.total) {
+      clearInterval(timer);
+      finishExport(false);
+      return;
+    }
+    if (exp.done + exp.failed === EXPORT_FAILS_AT && exp.failed === 0) exp.failed = 1;
+    else exp.done++;
+    const left = exp.total - exp.done - exp.failed;
+    bus.exportProgress.emit({
+      done: exp.done + exp.failed,
+      total: exp.total,
+      failed: exp.failed,
+      personName: ["Ana Perez", "Juan Gomez", "Lucia Diaz", "Mateo Ruiz"][Math.floor((exp.done / exp.total) * 4) % 4] ?? null,
+      etaSeconds: (left * TICK_MS) / 1000,
+    });
   }, TICK_MS);
   state.timers.push(timer);
 }
@@ -429,6 +512,71 @@ const mockApi: Api = {
   },
   async currentJob() {
     return state.job;
+  },
+  async exportPreview(options) {
+    requireProject();
+    await wait(250);
+    const everyone = await review.api.peopleList();
+    const chosen = options.personId == null ? everyone : everyone.filter((person) => person.id === options.personId);
+    const people = chosen.map((person) => ({ personId: person.id, name: person.name, photoCount: person.photoCount }));
+    return {
+      people,
+      photoCount: people.reduce((sum, person) => sum + person.photoCount, 0),
+      toCheck: state.decisions.review,
+    };
+  },
+  async startExport(outDir, options) {
+    requireProject();
+    requireFree();
+    if (!options.folders && !options.collages && !options.zips) {
+      fail("nothing_to_export", "Choose at least one thing to prepare.");
+    }
+    const sameAsLast =
+      exp.last?.unfinished === true &&
+      exp.last.outDir === outDir &&
+      JSON.stringify(exp.last.options) === JSON.stringify(options);
+    if (!sameAsLast) Object.assign(exp, { done: 0, failed: 0, total: EXPORT_FILES });
+    Object.assign(exp, { outDir, options: { ...options }, state: "starting" as RunStateDto });
+    state.job = "export";
+    rememberExport(true);
+    bus.exportState.emit({ state: "starting" });
+    later(600, () => {
+      exp.state = "running";
+      bus.exportState.emit({ state: "running" });
+      startExportTicking();
+    });
+    return null;
+  },
+  async pauseExport() {
+    if (exp.state !== "running") fail("not_running", "Nothing is running right now.");
+    exp.state = "paused";
+    bus.exportState.emit({ state: "paused" });
+    return null;
+  },
+  async resumeExport() {
+    if (exp.state !== "paused") fail("not_running", "Nothing is paused right now.");
+    exp.state = "running";
+    bus.exportState.emit({ state: "running" });
+    return null;
+  },
+  async stopExport() {
+    if (exp.state === "idle") fail("not_running", "Nothing is running right now.");
+    exp.state = "stopping";
+    bus.exportState.emit({ state: "stopping" });
+    later(700, () => {
+      state.timers.forEach(clearInterval);
+      finishExport(true);
+    });
+    return null;
+  },
+  async exportState() {
+    return exp.state;
+  },
+  async lastExport() {
+    return exp.last ? { ...exp.last, counts: { ...exp.last.counts } } : null;
+  },
+  async openFolder() {
+    return null;
   },
   async runMatch() {
     requireProject();

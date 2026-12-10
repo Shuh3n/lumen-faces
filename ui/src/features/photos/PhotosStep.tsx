@@ -29,7 +29,7 @@ export function PhotosStep({ summary, onGoToPeople, onNext }: PhotosStepProps) {
   const jobError =
     job.error && (job.error.job === "scan" || job.error.job === "process") ? job.error.error : null;
   // Pause/resume/stop only exist while a run does; any other job blocks this step.
-  const busyOther = job.activeJob === "enroll" || job.activeJob === "match";
+  const busyOther = job.activeJob === "enroll" || job.activeJob === "match" || job.activeJob === "export";
 
   /** Runs a command that starts or controls a job; failures become a sentence, never a crash. */
   async function attempt(action: () => Promise<unknown>, startedJob?: "scan" | "process") {

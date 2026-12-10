@@ -10,11 +10,13 @@ use tauri::{AppHandle, Manager, State};
 use tauri_specta::{Builder, ErrorHandlingMode, Event, collect_commands, collect_events};
 
 use crate::service::events::{
-    EngineFallback, EngineReady, EnrollFinished, EnrollProgress, JobError, ProcessFinished,
-    ProcessProgress, ProcessState, ScanFinished, ScanProgress,
+    EngineFallback, EngineReady, EnrollFinished, EnrollProgress, ExportFinished, ExportProgress,
+    ExportState, JobError, ProcessFinished, ProcessProgress, ProcessState, ScanFinished,
+    ScanProgress,
 };
 use crate::service::types::{
-    CalibrationDto, FaceDecision, GalleryPageDto, PersonDto, ReviewPageDto, UndoResultDto,
+    CalibrationDto, ExportOptionsDto, ExportPreviewDto, FaceDecision, GalleryPageDto,
+    LastExportDto, PersonDto, ReviewPageDto, UndoResultDto,
 };
 use crate::service::{
     AppError, AppEvent, AppService, EngineInfo, EngineOptions, EventSink, JobKind, MatchSummary,
@@ -40,6 +42,9 @@ named_events! {
     ProcessState => "process-state",
     EngineFallback => "engine-fallback",
     ProcessFinished => "process-finished",
+    ExportProgress => "export-progress",
+    ExportState => "export-state",
+    ExportFinished => "export-finished",
     JobError => "job-error",
 }
 
@@ -66,6 +71,9 @@ impl EventSink for TauriSink {
             AppEvent::ProcessState(p) => p.emit(&self.app),
             AppEvent::EngineFallback(p) => p.emit(&self.app),
             AppEvent::ProcessFinished(p) => p.emit(&self.app),
+            AppEvent::ExportProgress(p) => p.emit(&self.app),
+            AppEvent::ExportState(p) => p.emit(&self.app),
+            AppEvent::ExportFinished(p) => p.emit(&self.app),
             AppEvent::JobError(p) => p.emit(&self.app),
         };
         if let Err(e) = sent {
@@ -250,6 +258,57 @@ async fn reset_calibration(service: State<'_, AppService>) -> Result<MatchSummar
     blocking(&service, AppService::reset_calibration).await
 }
 
+#[tauri::command]
+async fn export_preview(
+    service: State<'_, AppService>,
+    options: ExportOptionsDto,
+) -> Result<ExportPreviewDto, AppError> {
+    blocking(&service, move |s| s.export_preview(&options)).await
+}
+
+#[tauri::command]
+async fn start_export(
+    service: State<'_, AppService>,
+    out_dir: String,
+    options: ExportOptionsDto,
+) -> Result<(), AppError> {
+    blocking(&service, move |s| {
+        s.start_export(Path::new(&out_dir), options)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn pause_export(service: State<'_, AppService>) -> Result<(), AppError> {
+    blocking(&service, AppService::pause_export).await
+}
+
+#[tauri::command]
+async fn resume_export(service: State<'_, AppService>) -> Result<(), AppError> {
+    blocking(&service, AppService::resume_export).await
+}
+
+#[tauri::command]
+async fn stop_export(service: State<'_, AppService>) -> Result<(), AppError> {
+    blocking(&service, AppService::stop_export).await
+}
+
+#[tauri::command]
+async fn export_state(service: State<'_, AppService>) -> Result<RunStateDto, AppError> {
+    blocking(&service, |s| Ok(s.export_state())).await
+}
+
+#[tauri::command]
+async fn last_export(service: State<'_, AppService>) -> Result<Option<LastExportDto>, AppError> {
+    blocking(&service, AppService::last_export).await
+}
+
+/// Shows a folder of the last export in the file manager; refuses any other folder.
+#[tauri::command]
+async fn open_folder(service: State<'_, AppService>, path: String) -> Result<(), AppError> {
+    blocking(&service, move |s| s.open_folder(Path::new(&path))).await
+}
+
 /// Answers a `lumen-thumb` request on a blocking thread: building a thumbnail decodes a photo.
 pub fn answer_thumbnail_request(
     app: AppHandle,
@@ -311,6 +370,14 @@ pub fn builder() -> Builder<tauri::Wry> {
             calibration_suggestion,
             apply_calibration,
             reset_calibration,
+            export_preview,
+            start_export,
+            pause_export,
+            resume_export,
+            stop_export,
+            export_state,
+            last_export,
+            open_folder,
         ])
         .events(collect_events![
             ScanProgress,
@@ -322,6 +389,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             ProcessState,
             EngineFallback,
             ProcessFinished,
+            ExportProgress,
+            ExportState,
+            ExportFinished,
             JobError,
         ])
         // Failures come back as a typed `{ status: "error", error: AppError }`.
@@ -378,6 +448,9 @@ mod tests {
         assert_eq!(<ProcessState as Event>::NAME, "process-state");
         assert_eq!(<EngineFallback as Event>::NAME, "engine-fallback");
         assert_eq!(<ProcessFinished as Event>::NAME, "process-finished");
+        assert_eq!(<ExportProgress as Event>::NAME, "export-progress");
+        assert_eq!(<ExportState as Event>::NAME, "export-state");
+        assert_eq!(<ExportFinished as Event>::NAME, "export-finished");
         assert_eq!(<JobError as Event>::NAME, "job-error");
     }
 }

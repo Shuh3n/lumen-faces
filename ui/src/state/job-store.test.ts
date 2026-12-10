@@ -203,3 +203,89 @@ describe("reduceJob", () => {
     expect(state).toEqual(initialJobState);
   });
 });
+
+describe("reduceJob: export", () => {
+  const progress = { done: 3, total: 10, failed: 0, personName: "Ana", etaSeconds: 20 };
+  const finished = {
+    counts: { pending: 0, done: 10, failed: 0, total: 10 },
+    stopped: false,
+    outDir: "D:\Fotos",
+    failures: [],
+  };
+
+  it("takes the job slot while it starts and shows the first progress", () => {
+    const starting = run([{ type: "job-started", job: "export" }]);
+    expect(starting).toMatchObject({ activeJob: "export", exportState: "starting", exportProgress: null });
+    // Searching for people keeps its own state.
+    expect(starting.runState).toBe("idle");
+
+    const working = run([
+      { type: "export-state", payload: { state: "running" } },
+      { type: "export-progress", payload: progress },
+    ]);
+    expect(working).toMatchObject({ activeJob: "export", exportState: "running", exportProgress: progress });
+  });
+
+  it("follows pause, resume and stop", () => {
+    const states = (["running", "paused", "running", "stopping"] as const).map(
+      (state) => run([{ type: "export-state", payload: { state } }]).exportState,
+    );
+    expect(states).toEqual(["running", "paused", "running", "stopping"]);
+    const paused = run([{ type: "export-state", payload: { state: "paused" } }]);
+    expect(paused.activeJob).toBe("export");
+  });
+
+  it("keeps how it ended after the job frees the slot, whichever event arrives first", () => {
+    const events: JobEvent[] = [
+      { type: "export-state", payload: { state: "running" } },
+      { type: "export-progress", payload: progress },
+      { type: "export-finished", payload: finished },
+      { type: "export-state", payload: { state: "idle" } },
+    ];
+    const done = run(events);
+    expect(done).toMatchObject({ activeJob: null, exportState: "idle", exportProgress: null, exportResult: finished });
+
+    const swapped = run([...events.slice(0, 2), events[3] as JobEvent, events[2] as JobEvent]);
+    expect(swapped).toMatchObject({ activeJob: null, exportState: "idle", exportResult: finished });
+  });
+
+  it("ignores a progress event that arrives after the export ended", () => {
+    const ended = run([{ type: "export-finished", payload: finished }]);
+    expect(run([{ type: "export-progress", payload: progress }], ended)).toBe(ended);
+  });
+
+  it("forgets the old result when another export starts or the person dismisses it", () => {
+    const ended = run([{ type: "export-finished", payload: finished }]);
+    expect(run([{ type: "job-started", job: "export" }], ended).exportResult).toBeNull();
+    expect(run([{ type: "dismiss-export-result" }], ended).exportResult).toBeNull();
+  });
+
+  it("turns a failed export into an error and frees the slot", () => {
+    const state = run([
+      { type: "job-started", job: "export" },
+      { type: "job-error", payload: { job: "export", error: { code: "files", message: "m" } } },
+    ]);
+    expect(state).toMatchObject({ activeJob: null, exportState: "idle", exportProgress: null });
+    expect(state.error?.job).toBe("export");
+  });
+
+  it("does not let an export error touch the search for people", () => {
+    const state = run([
+      { type: "process-state", payload: { state: "running" } },
+      { type: "job-error", payload: { job: "export", error: { code: "files", message: "m" } } },
+    ]);
+    expect(state.runState).toBe("running");
+  });
+
+  it("restores a live export after a WebView reload", () => {
+    const state = run([{ type: "hydrate", runState: "idle", job: "export", exportState: "paused" }]);
+    expect(state).toMatchObject({ activeJob: "export", exportState: "paused", runState: "idle" });
+    const nothing = run([{ type: "hydrate", runState: "idle", job: null, exportState: "idle" }]);
+    expect(nothing).toEqual(initialJobState);
+  });
+
+  it("keeps processing as the active job when both look alive after a reload", () => {
+    const state = run([{ type: "hydrate", runState: "running", job: "process", exportState: "idle" }]);
+    expect(state.activeJob).toBe("process");
+  });
+});

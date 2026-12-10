@@ -54,7 +54,7 @@ impl Harness {
     }
 
     /// Ana enrolled, `photos` library photos processed. Not matched yet.
-    fn processed(&self, photos: u64) -> PathBuf {
+    pub(super) fn processed(&self, photos: u64) -> PathBuf {
         let enrollment = write_ana(
             &self.tmp.path().join("enrollment"),
             &enrollable_seeds(3, 7000),
@@ -71,24 +71,24 @@ impl Harness {
     }
 
     /// Everything is "not sure", with Ana as the suggestion.
-    fn reviewable(&self, photos: u64) {
+    pub(super) fn reviewable(&self, photos: u64) {
         self.processed(photos);
         self.store_do(|s| s.set_thresholds(&open_policy()))
             .expect("thresholds");
         self.service.run_match().expect("match");
     }
 
-    fn queue(&self, offset: usize, limit: usize) -> ReviewPageDto {
+    pub(super) fn queue(&self, offset: usize, limit: usize) -> ReviewPageDto {
         self.service
             .review_queue(false, offset, limit)
             .expect("queue")
     }
 
-    fn ana(&self) -> i64 {
+    pub(super) fn ana(&self) -> i64 {
         self.service.people_list().expect("people")[0].id
     }
 
-    fn confirm(&self, item: &ReviewItemDto) -> usize {
+    pub(super) fn confirm(&self, item: &ReviewItemDto) -> usize {
         let ana = self.ana();
         self.service
             .decide_face(item.face_id, FaceDecision::Confirm { person_id: ana })

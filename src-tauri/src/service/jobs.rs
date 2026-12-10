@@ -23,7 +23,8 @@ use super::engine::BuiltEngine;
 use super::error::AppError;
 use super::events::{
     AppEvent, EngineReady, EnrollFinished, EnrollOutcome, EnrollProgress, EnrolledPerson,
-    EventSink, JobError, PhotoFeedback, PhotoResult, ProcessFinished, ProcessState, ScanFinished,
+    EventSink, ExportState, JobError, PhotoFeedback, PhotoResult, ProcessFinished, ProcessState,
+    ScanFinished,
 };
 use super::progress::{ProcessSink, ScanSink};
 use super::types::{EngineInfo, EngineOptions, JobKind, RunStateDto};
@@ -31,10 +32,14 @@ use super::types::{EngineInfo, EngineOptions, JobKind, RunStateDto};
 /// The events that end a job that could not do its work.
 pub(super) fn failure(kind: JobKind, error: AppError) -> Vec<AppEvent> {
     let mut events = vec![AppEvent::JobError(JobError { job: kind, error })];
-    if kind == JobKind::Process {
-        events.push(AppEvent::ProcessState(ProcessState {
+    match kind {
+        JobKind::Process => events.push(AppEvent::ProcessState(ProcessState {
             state: RunStateDto::Idle,
-        }));
+        })),
+        JobKind::Export => events.push(AppEvent::ExportState(ExportState {
+            state: RunStateDto::Idle,
+        })),
+        JobKind::Scan | JobKind::Enroll | JobKind::Match => {}
     }
     events
 }
@@ -299,6 +304,7 @@ fn process_all(
         decode_threads: threads,
         channel_capacity: threads.max(8),
         claim_batch: threads.max(4),
+        ..RunConfig::default()
     };
     let tracking: Arc<dyn EventSink> = Arc::new(EngineTrackingSink {
         inner: Arc::clone(inner),

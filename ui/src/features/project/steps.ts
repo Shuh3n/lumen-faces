@@ -1,27 +1,41 @@
 import type { ProjectSummary } from "../../api";
 import type { JobState } from "../../state/job-store";
 
-export type StepId = "people" | "photos" | "results";
+export type StepId = "people" | "photos" | "results" | "share";
 export type StepStatus = "done" | "inProgress" | "todo";
 
-export const STEP_ORDER: readonly StepId[] = ["people", "photos", "results"];
+export const STEP_ORDER: readonly StepId[] = ["people", "photos", "results", "share"];
 
 export interface StepsView {
   people: StepStatus;
   photos: StepStatus;
   results: StepStatus;
+  share: StepStatus;
   /** The step the person should look at now. */
   current: StepId;
   /** Faces were sorted but some still need a person to look at them. */
   resultsToCheck: boolean;
+  /** An export was stopped (or interrupted) and can be continued. */
+  shareUnfinished: boolean;
 }
 
 type SummaryInput = Pick<ProjectSummary, "peopleCount" | "counts" | "decisions">;
-type JobInput = Pick<JobState, "activeJob" | "runState">;
+type JobInput = Pick<JobState, "activeJob" | "runState"> & Partial<Pick<JobState, "exportState">>;
 
-export function deriveSteps(summary: SummaryInput, job: JobInput): StepsView {
+/** What the share step knows about earlier exports of this project. */
+export interface ShareInput {
+  /** At least one export was started before. */
+  hasExport: boolean;
+  /** The last one stopped before every file was made. */
+  unfinished: boolean;
+}
+
+const noExport: ShareInput = { hasExport: false, unfinished: false };
+
+export function deriveSteps(summary: SummaryInput, job: JobInput, share: ShareInput = noExport): StepsView {
   const { counts, decisions } = summary;
   const processing = job.activeJob === "process" || job.runState !== "idle";
+  const exporting = job.activeJob === "export" || (job.exportState ?? "idle") !== "idle";
 
   const people: StepStatus =
     job.activeJob === "enroll" ? "inProgress" : summary.peopleCount > 0 ? "done" : "todo";
@@ -43,20 +57,31 @@ export function deriveSteps(summary: SummaryInput, job: JobInput): StepsView {
   else if (decided === 0 || photos === "inProgress") results = "todo";
   else results = decisions.review === 0 ? "done" : "inProgress";
 
+  // Sharing is only "done" once something was actually exported and nothing was left half way.
+  // Having faces still to check does not undo it: the person may have shared what was ready.
+  let shareStatus: StepStatus;
+  if (exporting) shareStatus = "inProgress";
+  else if (share.unfinished) shareStatus = "inProgress";
+  else if (share.hasExport) shareStatus = "done";
+  else shareStatus = "todo";
+
   return {
     people,
     photos,
     results,
-    current: currentStep({ people, photos, results }, job),
+    share: shareStatus,
+    current: currentStep({ people, photos, results, share: shareStatus }, job, exporting),
     resultsToCheck: resultsToCheck && job.activeJob !== "match",
+    shareUnfinished: share.unfinished && !exporting,
   };
 }
 
-function currentStep(status: Record<StepId, StepStatus>, job: JobInput): StepId {
+function currentStep(status: Record<StepId, StepStatus>, job: JobInput, exporting: boolean): StepId {
   if (job.activeJob === "enroll") return "people";
   if (job.activeJob === "scan" || job.activeJob === "process" || job.runState !== "idle") return "photos";
   if (job.activeJob === "match") return "results";
-  return STEP_ORDER.find((id) => status[id] !== "done") ?? "results";
+  if (exporting) return "share";
+  return STEP_ORDER.find((id) => status[id] !== "done") ?? "share";
 }
 
 /** True only while that step's job is really running (a paused run is waiting, not working). */
@@ -68,5 +93,13 @@ export function stepIsWorking(id: StepId, job: JobInput): boolean {
       return job.activeJob === "scan" || job.runState === "starting" || job.runState === "running" || job.runState === "stopping";
     case "results":
       return job.activeJob === "match";
+    case "share":
+      return (
+        job.activeJob === "export" &&
+        (job.exportState === undefined ||
+          job.exportState === "starting" ||
+          job.exportState === "running" ||
+          job.exportState === "stopping")
+      );
   }
 }

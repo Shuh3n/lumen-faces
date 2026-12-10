@@ -21,6 +21,7 @@ lumen-core = { path = "../crates/lumen-core" }
 lumen-store = { path = "../crates/lumen-store" }
 lumen-engine = { path = "../crates/lumen-engine" }
 lumen-ingest = { path = "../crates/lumen-ingest" }
+lumen-export = { path = "../crates/lumen-export" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{Manager, WindowEvent};
 
-use crate::adapters::{OnnxEngineFactory, SystemKeepAwake};
+use crate::adapters::{OnnxEngineFactory, SystemFolderOpener, SystemKeepAwake};
 use crate::ipc::TauriSink;
 use crate::service::{AppService, Deps, Settings};
 
@@ -33,6 +33,7 @@ fn build_service(app: &tauri::App) -> Result<AppService, Box<dyn std::error::Err
             resource_dir: app.path().resource_dir().ok(),
         }),
         keep_awake: Arc::new(SystemKeepAwake),
+        opener: Arc::new(SystemFolderOpener),
         recent_file: config_dir.join("recent-projects.json"),
         settings: Settings::default(),
     }))

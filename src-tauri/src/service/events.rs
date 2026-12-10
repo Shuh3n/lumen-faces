@@ -4,7 +4,7 @@ use serde::Serialize;
 use specta::Type;
 
 use super::error::AppError;
-use super::types::{JobKind, PhotoCounts, RunStateDto};
+use super::types::{ExportCountsDto, ExportFailureDto, JobKind, PhotoCounts, RunStateDto};
 
 /// `scan-progress`
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
@@ -140,6 +140,41 @@ pub struct ProcessFinished {
     pub stopped_early: bool,
 }
 
+/// `export-progress`, at most 10 per second.
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportProgress {
+    /// Files made so far (a resumed export starts above zero).
+    pub done: usize,
+    /// Files in the whole export.
+    pub total: usize,
+    /// Files that could not be made so far.
+    pub failed: usize,
+    /// The person whose files were made last.
+    pub person_name: Option<String>,
+    pub eta_seconds: Option<f64>,
+}
+
+/// `export-state`: pause, resume and stop of an export.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportState {
+    pub state: RunStateDto,
+}
+
+/// `export-finished`: the export ended, completed or not.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportFinished {
+    pub counts: ExportCountsDto,
+    /// Stopped on request before every file was made: it can be continued.
+    pub stopped: bool,
+    /// Where the files were saved.
+    pub out_dir: String,
+    /// What could not be saved, grouped; at most a screenful.
+    pub failures: Vec<ExportFailureDto>,
+}
+
 /// `job-error`: a background job could not run or had to give up.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -160,6 +195,9 @@ pub enum AppEvent {
     ProcessState(ProcessState),
     EngineFallback(EngineFallback),
     ProcessFinished(ProcessFinished),
+    ExportProgress(ExportProgress),
+    ExportState(ExportState),
+    ExportFinished(ExportFinished),
     JobError(JobError),
 }
 

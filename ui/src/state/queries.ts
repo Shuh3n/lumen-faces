@@ -9,6 +9,8 @@ export const queryKeys = {
   people: ["people"] as const,
   gallery: (personId: number) => ["gallery", personId] as const,
   calibration: ["calibration"] as const,
+  lastExport: ["last-export"] as const,
+  exportPreview: (options: unknown) => ["export-preview", options] as const,
 };
 
 /** `null` means "no project is open". Any other failure is a real error. */
@@ -29,8 +31,15 @@ export function useRecentProjects() {
   return useQuery({ queryKey: queryKeys.recent, queryFn: api.recentProjects, retry: false });
 }
 
+/** What the project remembers of its last export (for the share step and its card). */
+export function useLastExport() {
+  return useQuery({ queryKey: queryKeys.lastExport, queryFn: api.lastExport, retry: false });
+}
+
 export function setOpenProject(client: QueryClient, summary: ProjectSummary | null): void {
   client.setQueryData(queryKeys.summary, summary);
+  // Another project (or none) has another last export.
+  client.removeQueries({ queryKey: queryKeys.lastExport });
   void client.invalidateQueries({ queryKey: queryKeys.recent });
 }
 

@@ -55,7 +55,8 @@
     "status": {
       "done": "Done",
       "inProgress": "In progress",
-      "toCheck": "To check"
+      "toCheck": "To check",
+      "toContinue": "To continue"
     },
     "people": {
       "title": "People",
@@ -78,7 +79,14 @@
     "collapse": "Hide this step",
     "next": {
       "photos": "Next: choose the event photos",
-      "results": "Next: see the results"
+      "results": "Next: see the results",
+      "share": "Next: share the photos"
+    },
+    "share": {
+      "title": "Share",
+      "summaryNone": "You haven't shared the photos yet",
+      "summaryDone": "Photos shared",
+      "summaryUnfinished": "An export was left half way"
     }
   },
   "people": {
@@ -250,7 +258,8 @@
     "scan": "looking for photos",
     "enroll": "reading the people",
     "process": "finding people",
-    "match": "sorting the faces"
+    "match": "sorting the faces",
+    "export": "preparing the photos to share"
   },
   "boot": {
     "loading": "Opening Lumen…"
@@ -323,7 +332,8 @@
     "removed": "Photo removed from {{name}}.",
     "undo": "Undo",
     "undone": "Photo put back.",
-    "removeFailed": "That change could not be saved. Please try again."
+    "removeFailed": "That change could not be saved. Please try again.",
+    "exportOne": "Export only {{name}}"
   },
   "calibration": {
     "title": "Lumen can adjust itself with your answers",
@@ -341,5 +351,144 @@
     "working": "Sorting the faces again…",
     "applied": "Done. Lumen sorted the faces again.",
     "restored": "Done. Lumen went back to its standard way and sorted the faces again."
+  },
+  "share": {
+    "heading": "Share each person's photos",
+    "explain": "Choose how you want to get them. Lumen prepares everything in the folder you pick and never touches your original photos.",
+    "legend": "What do you want to prepare?",
+    "folders": {
+      "title": "A folder per person",
+      "hint": "Each person gets a folder with all their photos."
+    },
+    "collages": {
+      "title": "Collages to print or send",
+      "hint": "Sheets with several photos together, ready to print or send."
+    },
+    "layout": {
+      "legend": "Collage size",
+      "a4": "Sheet to print (A4)",
+      "phone": "For the phone"
+    },
+    "event": {
+      "label": "Event name",
+      "hint": "Shown as the title on each collage."
+    },
+    "zips": {
+      "title": ".zip files to send",
+      "hint": "One file per person, easy to send.",
+      "split": "Split for email (25 MB)",
+      "splitHint": "If it is large, it is cut into several files that each fit in an email."
+    },
+    "nothingChosen": "Tick at least one option to continue.",
+    "onlyOne": "Only {{name}}'s photos will be prepared.",
+    "everyone": "Export everyone",
+    "preview": {
+      "loading": "Counting the photos…",
+      "none": "There are no confirmed photos to prepare yet.",
+      "noneOne": "There are no confirmed photos of {{name}} yet.",
+      "people_one": "Photos of {{count}} person will be prepared ({{photos}})",
+      "people_other": "Photos of {{count}} people will be prepared ({{photos}})",
+      "person": "{{name}}'s photos will be prepared ({{photos}})",
+      "photos_one": "{{count, number}} photo",
+      "photos_other": "{{count, number}} photos"
+    },
+    "toCheck": {
+      "title_one": "{{count, number}} face is still to check",
+      "title_other": "{{count, number}} faces are still to check",
+      "body": "Those photos are not included for now. You can share what is ready, or check them first.",
+      "action": "Check them now"
+    },
+    "start": "Choose where to save",
+    "startHint": "Lumen will ask for the folder where everything is saved.",
+    "startNothing": "There are no photos to share yet.",
+    "pickTitle": "Choose where to save the photos",
+    "continue": "Continue the export",
+    "openFolder": "Open the folder",
+    "again": "Prepare again",
+    "unfinished": {
+      "title": "Continue the export",
+      "body_one": "{{count, number}} file is left in the folder “{{folder}}”. What is already done is not repeated.",
+      "body_other": "{{count, number}} files are left in the folder “{{folder}}”. What is already done is not repeated.",
+      "folderGone": "We can't find that folder. If it was on a USB stick or external drive, plug it in again."
+    },
+    "last": {
+      "title": "Last export",
+      "body_one": "{{count, number}} file in the folder “{{folder}}”.",
+      "body_other": "{{count, number}} files in the folder “{{folder}}”."
+    },
+    "working": {
+      "title": "Preparing your photos",
+      "starting": "Starting…",
+      "pausedTitle": "Paused",
+      "stoppingTitle": "Stopping…",
+      "progress_one": "{{done, number}} of {{count, number}} file",
+      "progress_other": "{{done, number}} of {{count, number}} files",
+      "safeToClose": "You can close Lumen whenever you like: when you open it again you can continue where it left off.",
+      "current": "Now: {{name}}",
+      "pausedHint": "Press Resume when you're ready.",
+      "stoppingHint": "Finishing the file that is being saved.",
+      "problemsSoFar_one": "{{count}} file could not be prepared. You'll see it at the end.",
+      "problemsSoFar_other": "{{count}} files could not be prepared. You'll see them at the end.",
+      "stop": "Stop",
+      "announce": "{{percent}}% done",
+      "stopConfirm": {
+        "title": "Stop the export?",
+        "body": "What was already saved is kept. You can continue later from where it stopped.",
+        "confirm": "Yes, stop",
+        "keepGoing": "Keep preparing"
+      }
+    },
+    "done": {
+      "title": "Done! Your photos are ready",
+      "titleProblems": "Almost everything is ready",
+      "body_one": "{{count, number}} file was saved.",
+      "body_other": "{{count, number}} files were saved.",
+      "where": "They are in the folder “{{folder}}”.",
+      "tip": "You can copy the folder to a USB stick or send the files by email or message."
+    },
+    "stopped": {
+      "title": "Export stopped",
+      "body_one": "{{count, number}} file was saved.",
+      "body_other": "{{count, number}} files were saved.",
+      "left_one": "{{count, number}} is left to prepare.",
+      "left_other": "{{count, number}} are left to prepare.",
+      "change": "Change the options"
+    },
+    "nothing": {
+      "title": "There was nothing new to prepare",
+      "body": "All the photos were already in that folder."
+    },
+    "failures": {
+      "title_one": "{{count, number}} file could not be prepared",
+      "title_other": "{{count, number}} files could not be prepared",
+      "item": "{{name}}, {{what}}:",
+      "kind": {
+        "file_one": "{{count}} photo",
+        "file_other": "{{count}} photos",
+        "collage_one": "{{count}} collage",
+        "collage_other": "{{count}} collages",
+        "zip_one": "{{count}} .zip file",
+        "zip_other": "{{count}} .zip files"
+      },
+      "more_one": "And {{count}} more file.",
+      "more_other": "And {{count}} more files.",
+      "reason": {
+        "originalMissing": "The original photo is gone.",
+        "photoUnreadable": "The photo could not be opened.",
+        "noSpace": "The disk is out of space.",
+        "noAccess": "The folder did not allow saving.",
+        "destinationMissing": "The destination folder disappeared.",
+        "other": "Something unexpected happened."
+      },
+      "hint": {
+        "originalMissing": "Check that the drive or folder with your photos is still connected.",
+        "photoUnreadable": "The photo may be damaged. It is fine to leave it out.",
+        "noSpace": "Free up space or pick another drive, then continue.",
+        "noAccess": "Pick another folder, for example inside Documents.",
+        "destinationMissing": "If it was a USB stick, plug it in again and continue.",
+        "other": "Try again; if it keeps happening, pick another folder."
+      },
+      "retry": "Try again with the ones that failed"
+    }
   }
 }

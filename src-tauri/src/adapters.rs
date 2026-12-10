@@ -1,14 +1,17 @@
 //! Adapters the service is wired to in the real app: the ONNX engine and the Windows
 //! "stay awake" request.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use lumen_engine::engine::YUNET_FILE;
 use lumen_engine::{EngineConfig, ExecutionTarget, OnnxFaceEngine, Recognizer};
 
 use crate::service::models::{dev_repo_models_dir, resolve_models_dir};
 use crate::service::types::{EnginePreference, RecognizerChoice};
-use crate::service::{AppError, BuiltEngine, EngineFactory, EngineOptions, KeepAwake};
+use crate::service::{
+    AppError, BuiltEngine, EngineFactory, EngineOptions, FolderOpener, KeepAwake,
+};
 
 /// Loads YuNet + AuraFace/SFace through ONNX Runtime.
 pub struct OnnxEngineFactory {
@@ -97,5 +100,66 @@ impl KeepAwake for SystemKeepAwake {
     #[cfg(not(windows))]
     fn hold(&self) -> Box<dyn Send> {
         Box::new(())
+    }
+}
+
+/// Shows a folder in the system's file manager (File Explorer on Windows).
+///
+/// The service has already checked that the folder is one of Lumen's own exports. The path is
+/// handed over as a single argument, never through a shell, and as a plain absolute path so
+/// it can not be read as an option.
+pub struct SystemFolderOpener;
+
+/// `\\?\C:\x` (what canonicalizing gives on Windows) as `C:\x`: Explorer does not like the prefix.
+fn plain_path(dir: &Path) -> PathBuf {
+    let text = dir.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => dir.to_owned(),
+    }
+}
+
+impl FolderOpener for SystemFolderOpener {
+    fn open(&self, dir: &Path) -> Result<(), AppError> {
+        let program = if cfg!(windows) {
+            "explorer"
+        } else if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        let mut child = Command::new(program)
+            .arg(plain_path(dir))
+            .spawn()
+            .map_err(|e| {
+                eprintln!("lumen: could not open a folder: {e}");
+                AppError::cannot_open_folder()
+            })?;
+        // Explorer reports failure with a non-zero code even when it worked: only reap it.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_extended_length_prefix_is_removed_for_explorer() {
+        assert_eq!(
+            plain_path(Path::new(r"\\?\C:\Users\Ana\Camp")),
+            PathBuf::from(r"C:\Users\Ana\Camp")
+        );
+        assert_eq!(
+            plain_path(Path::new(r"\\?\UNC\server\share\Camp")),
+            PathBuf::from(r"\\server\share\Camp")
+        );
+        assert_eq!(plain_path(Path::new(r"D:\Camp")), PathBuf::from(r"D:\Camp"));
     }
 }

@@ -55,7 +55,8 @@
     "status": {
       "done": "Hecho",
       "inProgress": "En curso",
-      "toCheck": "Por revisar"
+      "toCheck": "Por revisar",
+      "toContinue": "Por continuar"
     },
     "people": {
       "title": "Personas",
@@ -78,7 +79,14 @@
     "collapse": "Ocultar este paso",
     "next": {
       "photos": "Siguiente: elegir las fotos del evento",
-      "results": "Siguiente: ver los resultados"
+      "results": "Siguiente: ver los resultados",
+      "share": "Siguiente: compartir las fotos"
+    },
+    "share": {
+      "title": "Compartir",
+      "summaryNone": "Aún no has compartido las fotos",
+      "summaryDone": "Fotos compartidas",
+      "summaryUnfinished": "Quedó una exportación a medias"
     }
   },
   "people": {
@@ -250,7 +258,8 @@
     "scan": "buscando fotos",
     "enroll": "leyendo a las personas",
     "process": "buscando personas",
-    "match": "ordenando las caras"
+    "match": "ordenando las caras",
+    "export": "preparando las fotos para compartir"
   },
   "boot": {
     "loading": "Abriendo Lumen…"
@@ -323,7 +332,8 @@
     "removed": "Foto quitada de {{name}}.",
     "undo": "Deshacer",
     "undone": "La foto volvió.",
-    "removeFailed": "No se pudo guardar ese cambio. Inténtalo de nuevo."
+    "removeFailed": "No se pudo guardar ese cambio. Inténtalo de nuevo.",
+    "exportOne": "Exportar solo a {{name}}"
   },
   "calibration": {
     "title": "Lumen puede ajustarse con tus respuestas",
@@ -341,5 +351,144 @@
     "working": "Ordenando las caras de nuevo…",
     "applied": "Listo. Lumen ordenó las caras de nuevo.",
     "restored": "Listo. Lumen volvió a su manera estándar y ordenó las caras de nuevo."
+  },
+  "share": {
+    "heading": "Comparte las fotos de cada persona",
+    "explain": "Elige cómo quieres recibirlas. Lumen prepara todo en la carpeta que escojas y no toca tus fotos originales.",
+    "legend": "¿Qué quieres preparar?",
+    "folders": {
+      "title": "Una carpeta por persona",
+      "hint": "Cada persona tiene su carpeta con todas sus fotos."
+    },
+    "collages": {
+      "title": "Collages para imprimir o mandar",
+      "hint": "Hojas con varias fotos juntas, listas para imprimir o enviar."
+    },
+    "layout": {
+      "legend": "Tamaño de los collages",
+      "a4": "Hoja para imprimir (A4)",
+      "phone": "Para el celular"
+    },
+    "event": {
+      "label": "Nombre del evento",
+      "hint": "Aparece como título en cada collage."
+    },
+    "zips": {
+      "title": "Archivos .zip para mandar",
+      "hint": "Un solo archivo por persona, fácil de enviar.",
+      "split": "Dividir para correo (25 MB)",
+      "splitHint": "Si pesa mucho, se parte en varios archivos que caben en un correo."
+    },
+    "nothingChosen": "Marca al menos una opción para poder seguir.",
+    "onlyOne": "Solo se prepararán las fotos de {{name}}.",
+    "everyone": "Exportar a todos",
+    "preview": {
+      "loading": "Contando las fotos…",
+      "none": "Todavía no hay fotos confirmadas para preparar.",
+      "noneOne": "Todavía no hay fotos confirmadas de {{name}}.",
+      "people_one": "Se van a preparar las fotos de {{count}} persona ({{photos}})",
+      "people_other": "Se van a preparar las fotos de {{count}} personas ({{photos}})",
+      "person": "Se van a preparar las fotos de {{name}} ({{photos}})",
+      "photos_one": "{{count, number}} foto",
+      "photos_other": "{{count, number}} fotos"
+    },
+    "toCheck": {
+      "title_one": "Queda {{count, number}} cara por revisar",
+      "title_other": "Quedan {{count, number}} caras por revisar",
+      "body": "Esas fotos no se incluyen por ahora. Puedes compartir lo que ya está listo, o revisarlas primero.",
+      "action": "Revisarlas ahora"
+    },
+    "start": "Elegir dónde guardar",
+    "startHint": "Lumen te pedirá la carpeta donde guardar todo.",
+    "startNothing": "Aún no hay fotos para compartir.",
+    "pickTitle": "Elige dónde guardar las fotos",
+    "continue": "Continuar la exportación",
+    "openFolder": "Abrir la carpeta",
+    "again": "Preparar otra vez",
+    "unfinished": {
+      "title": "Continuar la exportación",
+      "body_one": "Falta {{count, number}} archivo en la carpeta “{{folder}}”. Lo ya hecho no se repite.",
+      "body_other": "Faltan {{count, number}} archivos en la carpeta “{{folder}}”. Lo ya hecho no se repite.",
+      "folderGone": "No encontramos esa carpeta. Si estaba en una memoria USB o un disco externo, conéctalo de nuevo."
+    },
+    "last": {
+      "title": "Última exportación",
+      "body_one": "{{count, number}} archivo en la carpeta “{{folder}}”.",
+      "body_other": "{{count, number}} archivos en la carpeta “{{folder}}”."
+    },
+    "working": {
+      "title": "Preparando tus fotos",
+      "starting": "Empezando…",
+      "pausedTitle": "En pausa",
+      "stoppingTitle": "Deteniendo…",
+      "progress_one": "{{done, number}} de {{count, number}} archivo",
+      "progress_other": "{{done, number}} de {{count, number}} archivos",
+      "safeToClose": "Puedes cerrar Lumen cuando quieras: al abrirlo podrás continuar donde quedó.",
+      "current": "Ahora: {{name}}",
+      "pausedHint": "Presiona Reanudar cuando quieras seguir.",
+      "stoppingHint": "Terminando el archivo que se está guardando.",
+      "problemsSoFar_one": "{{count}} archivo no se pudo preparar. Lo verás al final.",
+      "problemsSoFar_other": "{{count}} archivos no se pudieron preparar. Los verás al final.",
+      "stop": "Detener",
+      "announce": "Va en {{percent}} %",
+      "stopConfirm": {
+        "title": "¿Detener la exportación?",
+        "body": "Lo que ya se guardó se conserva. Podrás continuar después desde donde quedó.",
+        "confirm": "Sí, detener",
+        "keepGoing": "Seguir preparando"
+      }
+    },
+    "done": {
+      "title": "¡Listo! Tus fotos están preparadas",
+      "titleProblems": "Casi todo está listo",
+      "body_one": "Se guardó {{count, number}} archivo.",
+      "body_other": "Se guardaron {{count, number}} archivos.",
+      "where": "Están en la carpeta “{{folder}}”.",
+      "tip": "Puedes copiar la carpeta a una memoria USB o mandar los archivos por correo o mensaje."
+    },
+    "stopped": {
+      "title": "Exportación detenida",
+      "body_one": "Se guardó {{count, number}} archivo.",
+      "body_other": "Se guardaron {{count, number}} archivos.",
+      "left_one": "Falta {{count, number}} por preparar.",
+      "left_other": "Faltan {{count, number}} por preparar.",
+      "change": "Cambiar las opciones"
+    },
+    "nothing": {
+      "title": "No había nada nuevo que preparar",
+      "body": "Todas las fotos ya estaban en esa carpeta."
+    },
+    "failures": {
+      "title_one": "No se pudo preparar {{count, number}} archivo",
+      "title_other": "No se pudieron preparar {{count, number}} archivos",
+      "item": "{{name}}, {{what}}:",
+      "kind": {
+        "file_one": "{{count}} foto",
+        "file_other": "{{count}} fotos",
+        "collage_one": "{{count}} collage",
+        "collage_other": "{{count}} collages",
+        "zip_one": "{{count}} archivo .zip",
+        "zip_other": "{{count}} archivos .zip"
+      },
+      "more_one": "Y {{count}} archivo más.",
+      "more_other": "Y {{count}} archivos más.",
+      "reason": {
+        "originalMissing": "La foto original ya no está.",
+        "photoUnreadable": "No se pudo abrir la foto.",
+        "noSpace": "No hay espacio en el disco.",
+        "noAccess": "La carpeta no permitió guardar.",
+        "destinationMissing": "La carpeta de destino desapareció.",
+        "other": "Ocurrió un problema inesperado."
+      },
+      "hint": {
+        "originalMissing": "Revisa que el disco o la carpeta con tus fotos siga conectado.",
+        "photoUnreadable": "Puede que la foto esté dañada. Puedes dejarla fuera sin problema.",
+        "noSpace": "Libera espacio o elige otro disco y continúa.",
+        "noAccess": "Elige otra carpeta, por ejemplo dentro de Documentos.",
+        "destinationMissing": "Si era una memoria USB, conéctala de nuevo y continúa.",
+        "other": "Intenta de nuevo; si sigue igual, elige otra carpeta."
+      },
+      "retry": "Intentar de nuevo con los que fallaron"
+    }
   }
 }

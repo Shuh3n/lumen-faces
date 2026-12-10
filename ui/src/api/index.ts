@@ -5,12 +5,19 @@
 // during development, `installBackend` swaps in the fake backend (see ../mock).
 import { convertFileSrc } from "@tauri-apps/api/core";
 
-import { type AppError, commands, events as realEvents, type FaceDecision } from "../bindings";
+import {
+  type AppError,
+  commands,
+  type ExportOptionsDto,
+  events as realEvents,
+  type FaceDecision,
+} from "../bindings";
 
 export type {
   AppError,
   CalibrationDto,
   CandidateDto,
+  CollageLayoutDto,
   Decisions,
   EngineFallback,
   EngineInfo,
@@ -20,11 +27,22 @@ export type {
   EnrolledPerson,
   EnrollFinished,
   EnrollProgress,
+  ExportCountsDto,
+  ExportFailureDto,
+  ExportFailureReason,
+  ExportFinished,
+  ExportKindDto,
+  ExportOptionsDto,
+  ExportPersonDto,
+  ExportPreviewDto,
+  ExportProgress,
+  ExportState,
   FaceDecision,
   GalleryItemDto,
   GalleryPageDto,
   JobError,
   JobKind,
+  LastExportDto,
   MatchSummary,
   PhotoCounts,
   PhotoFeedback,
@@ -108,6 +126,16 @@ const realApi = {
   calibrationSuggestion: () => unwrap(commands.calibrationSuggestion()),
   applyCalibration: () => unwrap(commands.applyCalibration()),
   resetCalibration: () => unwrap(commands.resetCalibration()),
+  exportPreview: (options: ExportOptionsDto) => unwrap(commands.exportPreview(options)),
+  startExport: (outDir: string, options: ExportOptionsDto) => unwrap(commands.startExport(outDir, options)),
+  pauseExport: () => unwrap(commands.pauseExport()),
+  resumeExport: () => unwrap(commands.resumeExport()),
+  stopExport: () => unwrap(commands.stopExport()),
+  exportState: () => unwrap(commands.exportState()),
+  /** What the project remembers of its last export; `null` when there was none. */
+  lastExport: () => unwrap(commands.lastExport()),
+  /** Shows a folder of the last export in File Explorer. Refuses any other folder. */
+  openFolder: (path: string) => unwrap(commands.openFolder(path)),
 };
 
 export type Api = typeof realApi;

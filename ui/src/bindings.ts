@@ -33,6 +33,15 @@ export const commands = {
 	calibrationSuggestion: (options?: InvokeOptions) => typedError<CalibrationDto, AppError>(__TAURI_INVOKE("calibration_suggestion", undefined, options)),
 	applyCalibration: (options?: InvokeOptions) => typedError<MatchSummary, AppError>(__TAURI_INVOKE("apply_calibration", undefined, options)),
 	resetCalibration: (options?: InvokeOptions) => typedError<MatchSummary, AppError>(__TAURI_INVOKE("reset_calibration", undefined, options)),
+	exportPreview: (options: ExportOptionsDto, _options?: InvokeOptions) => typedError<ExportPreviewDto, AppError>(__TAURI_INVOKE("export_preview", { options }, _options)),
+	startExport: (outDir: string, options: ExportOptionsDto, _options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("start_export", { outDir, options }, _options)),
+	pauseExport: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("pause_export", undefined, options)),
+	resumeExport: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("resume_export", undefined, options)),
+	stopExport: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("stop_export", undefined, options)),
+	exportState: (options?: InvokeOptions) => typedError<RunStateDto, AppError>(__TAURI_INVOKE("export_state", undefined, options)),
+	lastExport: (options?: InvokeOptions) => typedError<LastExportDto | null, AppError>(__TAURI_INVOKE("last_export", undefined, options)),
+	/** Shows a folder of the last export in the file manager; refuses any other folder. */
+	openFolder: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_folder", { path }, options)),
 };
 
 /** Events */
@@ -41,6 +50,9 @@ export const events = {
 	engineReady: makeEvent<EngineReady, EngineReady>("engine-ready"),
 	enrollFinished: makeEvent<EnrollFinished, EnrollFinished>("enroll-finished"),
 	enrollProgress: makeEvent<EnrollProgress, EnrollProgress>("enroll-progress"),
+	exportFinished: makeEvent<ExportFinished, ExportFinished>("export-finished"),
+	exportProgress: makeEvent<ExportProgress, ExportProgress>("export-progress"),
+	exportState: makeEvent<ExportState, ExportState>("export-state"),
 	jobError: makeEvent<JobError, JobError>("job-error"),
 	processFinished: makeEvent<ProcessFinished, ProcessFinished>("process-finished"),
 	processProgress: makeEvent<ProcessProgress, ProcessProgress>("process-progress"),
@@ -116,6 +128,13 @@ export type CandidateDto = {
 	referenceFaceId?: number | null,
 };
 
+/**  The sheet format of a collage. */
+export type CollageLayoutDto = 
+/**  Landscape A4, for printing. */
+"a4" | 
+/**  Portrait phone screen. */
+"phone";
+
 /**  Faces per kind of decision. */
 export type Decisions = {
 	auto: number,
@@ -190,6 +209,111 @@ export type EnrolledPerson = {
 	feedback: PhotoFeedback[],
 };
 
+/**  Files of an export per state. */
+export type ExportCountsDto = {
+	pending: number,
+	done: number,
+	failed: number,
+	total: number,
+};
+
+/**  Things that failed for one person, grouped so the list stays short. */
+export type ExportFailureDto = {
+	personName: string,
+	kind: ExportKindDto,
+	reason: ExportFailureReason,
+	/**  How many files of that kind failed for this person. */
+	count: number,
+};
+
+/**  Why something could not be saved, in terms the UI can explain and advise on. */
+export type ExportFailureReason = 
+/**  The original photo is gone (moved, deleted, drive unplugged). */
+"originalMissing" | 
+/**  A photo needed for a collage could not be opened. */
+"photoUnreadable" | 
+/**  The destination drive is full. */
+"noSpace" | 
+/**  The destination refused the file (read-only, in use, protected). */
+"noAccess" | 
+/**  The destination folder vanished while saving (a USB drive pulled out). */
+"destinationMissing" | "other";
+
+/**  `export-finished`: the export ended, completed or not. */
+export type ExportFinished = {
+	counts: ExportCountsDto,
+	/**  Stopped on request before every file was made: it can be continued. */
+	stopped: boolean,
+	/**  Where the files were saved. */
+	outDir: string,
+	/**  What could not be saved, grouped; at most a screenful. */
+	failures: ExportFailureDto[],
+};
+
+/**  What one exported file is. */
+export type ExportKindDto = 
+/**  A photo in the person's folder. */
+"file" | 
+/**  A collage sheet. */
+"collage" | 
+/**  A zip file. */
+"zip";
+
+/**
+ *  What the person chose to make. The UI keeps it as it is, and sends it back unchanged to
+ *  continue an unfinished export.
+ */
+export type ExportOptionsDto = {
+	/**  A folder per person with their photos. */
+	folders: boolean,
+	/**  Contact sheets to print or send. */
+	collages: boolean,
+	/**  One .zip per person. */
+	zips: boolean,
+	collageLayout: CollageLayoutDto,
+	/**  Cut the zips so each one fits in an email. */
+	splitZips: boolean,
+	/**  Only this person; everybody when none. */
+	personId?: number | null,
+	/**  Printed on the collages. */
+	eventName: string,
+};
+
+/**  What would be exported for one person. */
+export type ExportPersonDto = {
+	personId: number,
+	name: string,
+	photoCount: number,
+};
+
+/**  What an export would prepare, before choosing where to save. */
+export type ExportPreviewDto = {
+	/**  People with at least one photo, by name. */
+	people: ExportPersonDto[],
+	/**  Photos to prepare, counted once for each person they appear with. */
+	photoCount: number,
+	/**  Faces still waiting for a person to look at them: they are not exported. */
+	toCheck: number,
+};
+
+/**  `export-progress`, at most 10 per second. */
+export type ExportProgress = {
+	/**  Files made so far (a resumed export starts above zero). */
+	done: number,
+	/**  Files in the whole export. */
+	total: number,
+	/**  Files that could not be made so far. */
+	failed: number,
+	/**  The person whose files were made last. */
+	personName?: string | null,
+	etaSeconds?: number | null,
+};
+
+/**  `export-state`: pause, resume and stop of an export. */
+export type ExportState = {
+	state: RunStateDto,
+};
+
 /**  What the person decided about a face. */
 export type FaceDecision = 
 /**  "This is that person" (also moves a face to someone else). */
@@ -220,7 +344,19 @@ export type JobError = {
 };
 
 /**  The long jobs. Only one runs at a time. */
-export type JobKind = "scan" | "enroll" | "process" | "match";
+export type JobKind = "scan" | "enroll" | "process" | "match" | "export";
+
+/**  The export that was started last in this project. */
+export type LastExportDto = {
+	outDir: string,
+	options: ExportOptionsDto,
+	/**  Where it stands: for an unfinished one, what is left to do. */
+	counts: ExportCountsDto,
+	/**  Stopped or interrupted before every file was made: it can be continued. */
+	unfinished: boolean,
+	/**  The destination is still there (a USB drive may have been unplugged). */
+	folderExists: boolean,
+};
 
 /**  How many faces landed in each bucket after matching. */
 export type MatchSummary = {

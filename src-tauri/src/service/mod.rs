@@ -8,8 +8,10 @@ pub mod awake;
 pub mod engine;
 pub mod error;
 pub mod events;
+mod export;
 mod jobs;
 pub mod models;
+pub mod opener;
 pub mod progress;
 pub mod recent;
 mod review;
@@ -37,12 +39,13 @@ pub use awake::{KeepAwake, NoKeepAwake};
 pub use engine::{BuiltEngine, EngineFactory};
 pub use error::AppError;
 pub use events::{AppEvent, EventSink};
+pub use opener::{FolderOpener, NoOpener};
 pub use types::{
     EngineInfo, EngineOptions, EnginePreference, JobKind, MatchSummary, ProjectSummary,
     RecentProject, RecognizerChoice, RootInfo, RunStateDto,
 };
 
-use events::{JobError, ProcessState};
+use events::{ExportState, JobError, ProcessState};
 use recent::RecentProjects;
 
 /// Timings, injectable so tests do not wait minutes.
@@ -71,6 +74,8 @@ pub struct Deps {
     pub sink: Arc<dyn EventSink>,
     pub engines: Arc<dyn EngineFactory>,
     pub keep_awake: Arc<dyn KeepAwake>,
+    /// Shows the export folder in the file manager.
+    pub opener: Arc<dyn FolderOpener>,
     /// The recent-projects JSON file.
     pub recent_file: PathBuf,
     pub settings: Settings,
@@ -78,7 +83,7 @@ pub struct Deps {
 
 struct Job {
     kind: JobKind,
-    /// Pause/stop handle; only the processing job has one.
+    /// Pause/stop handle; only processing and export have one.
     control: Option<RunControl>,
     /// False while the models are still loading.
     engine_ready: bool,
@@ -150,19 +155,31 @@ impl Inner {
     }
 
     pub(crate) fn run_state(&self) -> RunStateDto {
+        self.run_state_of(JobKind::Process)
+    }
+
+    /// State of the pausable job of this kind; idle when another job (or none) runs.
+    pub(crate) fn run_state_of(&self, kind: JobKind) -> RunStateDto {
         match &self.lock().job {
             Some(Job {
-                kind: JobKind::Process,
+                kind: running,
                 control: Some(control),
                 engine_ready,
                 ..
-            }) => match control.state() {
+            }) if *running == kind => match control.state() {
                 RunState::Running if !engine_ready => RunStateDto::Starting,
                 RunState::Running => RunStateDto::Running,
                 RunState::Paused => RunStateDto::Paused,
                 RunState::Stopping => RunStateDto::Stopping,
             },
             _ => RunStateDto::Idle,
+        }
+    }
+
+    /// The job got past its preparation (an export has planned its files).
+    pub(crate) fn mark_ready(&self) {
+        if let Some(job) = self.lock().job.as_mut() {
+            job.engine_ready = true;
         }
     }
 
@@ -495,39 +512,43 @@ impl AppService {
         )
     }
 
-    fn with_control(&self, f: impl FnOnce(&RunControl)) -> Result<(), AppError> {
+    /// Pauses, resumes or stops the running job of `kind`, and reports its new state.
+    fn with_control(&self, kind: JobKind, f: impl FnOnce(&RunControl)) -> Result<(), AppError> {
         match &self.inner.lock().job {
             Some(Job {
-                kind: JobKind::Process,
+                kind: running,
                 control: Some(control),
                 ..
-            }) => f(control),
+            }) if *running == kind => f(control),
             _ => return Err(AppError::not_running()),
         }
-        self.inner.emit(AppEvent::ProcessState(ProcessState {
-            state: self.inner.run_state(),
-        }));
+        let state = self.inner.run_state_of(kind);
+        self.inner.emit(match kind {
+            JobKind::Export => AppEvent::ExportState(ExportState { state }),
+            _ => AppEvent::ProcessState(ProcessState { state }),
+        });
         Ok(())
     }
 
     /// No new photos are started; the one in flight finishes.
     pub fn pause_processing(&self) -> Result<(), AppError> {
-        self.with_control(RunControl::pause)
+        self.with_control(JobKind::Process, RunControl::pause)
     }
 
     /// Continues after a pause.
     pub fn resume_processing(&self) -> Result<(), AppError> {
-        self.with_control(RunControl::resume)
+        self.with_control(JobKind::Process, RunControl::resume)
     }
 
     /// Stops after the photo in flight; what is done stays done.
     pub fn stop_processing(&self) -> Result<(), AppError> {
-        self.with_control(RunControl::stop)
+        self.with_control(JobKind::Process, RunControl::stop)
     }
 
-    /// Asks a running processing job to stop (no error when there is none).
+    /// Asks a running processing or export job to stop (no error when there is none).
     fn request_stop(&self) {
         let _ = self.stop_processing();
+        let _ = self.stop_export();
     }
 
     /// State of the processing run.

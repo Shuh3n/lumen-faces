@@ -10,9 +10,11 @@ interface ResultsStepProps {
   photosReady: boolean;
   onReview: () => void;
   onOpenPeople: () => void;
+  /** Opens step 4 (share). */
+  onNext: () => void;
 }
 
-export function ResultsStep({ summary, photosReady, onReview, onOpenPeople }: ResultsStepProps) {
+export function ResultsStep({ summary, photosReady, onReview, onOpenPeople, onNext }: ResultsStepProps) {
   const client = useQueryClient();
   const job = useJobStore();
   const { auto, review, unknown, manual } = summary.decisions;
@@ -31,6 +33,7 @@ export function ResultsStep({ summary, photosReady, onReview, onOpenPeople }: Re
       onDismissError={() => job.dispatch({ type: "dismiss-error" })}
       onReview={onReview}
       onOpenPeople={onOpenPeople}
+      onNext={onNext}
     />
   );
 }

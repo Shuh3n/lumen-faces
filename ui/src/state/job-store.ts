@@ -7,6 +7,9 @@ import type {
   EnrolledPerson,
   EnrollFinished,
   EnrollProgress,
+  ExportFinished,
+  ExportProgress,
+  ExportState,
   JobError,
   JobKind,
   ProcessFinished,
@@ -27,6 +30,11 @@ export interface JobState {
   enrollResult: EnrolledPerson[] | null;
   process: ProcessProgress | null;
   processResult: ProcessFinished | null;
+  /** State of the export run; separate from `runState`, which is the search for people. */
+  exportState: RunStateDto;
+  exportProgress: ExportProgress | null;
+  /** How the export of this session ended; kept until the person starts another one. */
+  exportResult: ExportFinished | null;
   /** Which engine is in use, once the models are loaded. */
   engine: "gpu" | "cpu" | null;
   /** True when the graphics card was given up on. A calm notice, not an error. */
@@ -43,6 +51,9 @@ export const initialJobState: JobState = {
   enrollResult: null,
   process: null,
   processResult: null,
+  exportState: "idle",
+  exportProgress: null,
+  exportResult: null,
   engine: null,
   fellBack: false,
   error: null,
@@ -56,6 +67,11 @@ export type JobEvent =
   | { type: "process-progress"; payload: ProcessProgress }
   | { type: "process-state"; payload: ProcessState }
   | { type: "process-finished"; payload: ProcessFinished }
+  | { type: "export-progress"; payload: ExportProgress }
+  | { type: "export-state"; payload: ExportState }
+  | { type: "export-finished"; payload: ExportFinished }
+  /** The person left the "done" screen to prepare another export. */
+  | { type: "dismiss-export-result" }
   | { type: "engine-ready"; payload: EngineReady }
   | { type: "engine-fallback"; payload: EngineFallback }
   | { type: "job-error"; payload: JobError }
@@ -64,7 +80,13 @@ export type JobEvent =
   /** The job finished without an event of its own (matching returns directly). */
   | { type: "job-ended"; job: JobKind }
   /** State read back from the backend after a WebView reload. */
-  | { type: "hydrate"; runState: RunStateDto; job: JobKind | null; engine?: EngineInfo | null }
+  | {
+      type: "hydrate";
+      runState: RunStateDto;
+      job: JobKind | null;
+      engine?: EngineInfo | null;
+      exportState?: RunStateDto;
+    }
   | { type: "dismiss-error" }
   | { type: "reset" };
 
@@ -89,6 +111,13 @@ export function reduceJob(state: JobState, event: JobEvent): JobState {
           };
         case "match":
           return fresh;
+        case "export":
+          return {
+            ...fresh,
+            exportProgress: null,
+            exportResult: null,
+            exportState: state.exportState === "idle" ? "starting" : state.exportState,
+          };
       }
     }
     case "job-ended":
@@ -135,6 +164,32 @@ export function reduceJob(state: JobState, event: JobEvent): JobState {
         process: null,
         processResult: event.payload,
       };
+    case "export-state": {
+      const exportState = event.payload.state;
+      if (exportState === "idle") {
+        return {
+          ...state,
+          exportState,
+          activeJob: state.activeJob === "export" ? null : state.activeJob,
+          exportProgress: null,
+        };
+      }
+      return { ...state, exportState, activeJob: "export" };
+    }
+    case "export-progress":
+      // A late event after the export ended must not bring a finished job back.
+      if (state.activeJob !== "export" && state.exportState === "idle") return state;
+      return { ...state, activeJob: "export", exportProgress: event.payload };
+    case "export-finished":
+      return {
+        ...state,
+        exportState: "idle",
+        activeJob: state.activeJob === "export" ? null : state.activeJob,
+        exportProgress: null,
+        exportResult: event.payload,
+      };
+    case "dismiss-export-result":
+      return { ...state, exportResult: null };
     case "engine-ready":
       return {
         ...state,
@@ -151,15 +206,20 @@ export function reduceJob(state: JobState, event: JobEvent): JobState {
         activeJob: wasActive ? null : state.activeJob,
         runState: event.payload.job === "process" ? "idle" : state.runState,
         process: event.payload.job === "process" ? null : state.process,
+        exportState: event.payload.job === "export" ? "idle" : state.exportState,
+        exportProgress: event.payload.job === "export" ? null : state.exportProgress,
       };
     }
     case "hydrate": {
+      const exportState = event.exportState ?? "idle";
       const processing = event.job === "process" || event.runState !== "idle";
-      if (!processing && event.job === null) return initialJobState;
+      const exporting = event.job === "export" || exportState !== "idle";
+      if (!processing && !exporting && event.job === null) return initialJobState;
       return {
         ...initialJobState,
         runState: event.runState,
-        activeJob: processing ? "process" : event.job,
+        exportState,
+        activeJob: processing ? "process" : exporting ? "export" : event.job,
         // The engine event fired before the reload; ask again so the panel can still name it.
         engine: processing && event.engine ? (event.engine.target === "dml" ? "gpu" : "cpu") : null,
         fellBack: processing && Boolean(event.engine?.fallbackReason),

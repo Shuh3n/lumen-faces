@@ -174,6 +174,7 @@ pub enum JobKind {
     Enroll,
     Process,
     Match,
+    Export,
 }
 
 // ------------------------------------------------------------------ review
@@ -293,4 +294,133 @@ pub struct CalibrationDto {
     pub suggested: Option<Strictness>,
     /// The person already adjusted it (so "restore" makes sense).
     pub customized: bool,
+}
+
+// ------------------------------------------------------------------ export
+
+/// The sheet format of a collage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CollageLayoutDto {
+    /// Landscape A4, for printing.
+    #[default]
+    A4,
+    /// Portrait phone screen.
+    Phone,
+}
+
+/// What the person chose to make. The UI keeps it as it is, and sends it back unchanged to
+/// continue an unfinished export.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportOptionsDto {
+    /// A folder per person with their photos.
+    pub folders: bool,
+    /// Contact sheets to print or send.
+    pub collages: bool,
+    /// One .zip per person.
+    pub zips: bool,
+    pub collage_layout: CollageLayoutDto,
+    /// Cut the zips so each one fits in an email.
+    pub split_zips: bool,
+    /// Only this person; everybody when none.
+    pub person_id: Option<i64>,
+    /// Printed on the collages.
+    pub event_name: String,
+}
+
+/// What would be exported for one person.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportPersonDto {
+    pub person_id: i64,
+    pub name: String,
+    pub photo_count: usize,
+}
+
+/// What an export would prepare, before choosing where to save.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportPreviewDto {
+    /// People with at least one photo, by name.
+    pub people: Vec<ExportPersonDto>,
+    /// Photos to prepare, counted once for each person they appear with.
+    pub photo_count: usize,
+    /// Faces still waiting for a person to look at them: they are not exported.
+    pub to_check: usize,
+}
+
+/// Files of an export per state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportCountsDto {
+    pub pending: usize,
+    pub done: usize,
+    pub failed: usize,
+    pub total: usize,
+}
+
+impl From<lumen_core::export::ExportCounts> for ExportCountsDto {
+    fn from(c: lumen_core::export::ExportCounts) -> Self {
+        Self {
+            pending: c.pending,
+            done: c.done,
+            failed: c.failed,
+            total: c.total(),
+        }
+    }
+}
+
+/// What one exported file is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ExportKindDto {
+    /// A photo in the person's folder.
+    File,
+    /// A collage sheet.
+    Collage,
+    /// A zip file.
+    Zip,
+}
+
+/// Why something could not be saved, in terms the UI can explain and advise on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ExportFailureReason {
+    /// The original photo is gone (moved, deleted, drive unplugged).
+    OriginalMissing,
+    /// A photo needed for a collage could not be opened.
+    PhotoUnreadable,
+    /// The destination drive is full.
+    NoSpace,
+    /// The destination refused the file (read-only, in use, protected).
+    NoAccess,
+    /// The destination folder vanished while saving (a USB drive pulled out).
+    DestinationMissing,
+    Other,
+}
+
+/// Things that failed for one person, grouped so the list stays short.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportFailureDto {
+    pub person_name: String,
+    pub kind: ExportKindDto,
+    pub reason: ExportFailureReason,
+    /// How many files of that kind failed for this person.
+    pub count: usize,
+}
+
+/// The export that was started last in this project.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LastExportDto {
+    pub out_dir: String,
+    pub options: ExportOptionsDto,
+    /// Where it stands: for an unfinished one, what is left to do.
+    pub counts: ExportCountsDto,
+    /// Stopped or interrupted before every file was made: it can be continued.
+    pub unfinished: bool,
+    /// The destination is still there (a USB drive may have been unplugged).
+    pub folder_exists: bool,
 }

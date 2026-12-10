@@ -1,4 +1,4 @@
-import { CheckCircle2, HelpCircle, RefreshCw, SearchCheck, Users } from "lucide-react";
+import { ArrowRight, CheckCircle2, HelpCircle, RefreshCw, SearchCheck, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -26,6 +26,8 @@ export interface ResultsStepViewProps {
   onReview: () => void;
   /** Opens the people gallery. */
   onOpenPeople: () => void;
+  /** Opens step 4 (share). */
+  onNext: () => void;
 }
 
 export function ResultsStepView({
@@ -40,6 +42,7 @@ export function ResultsStepView({
   onDismissError,
   onReview,
   onOpenPeople,
+  onNext,
 }: ResultsStepViewProps) {
   const { t } = useTranslation();
   const canUpdate = photosReady && peopleCount > 0;
@@ -124,6 +127,21 @@ export function ResultsStepView({
             </>
           )}
         </div>
+      )}
+
+      {results && peopleCount > 0 && (
+        // Sharing what is ready never has to wait for the doubtful faces: it is the main button
+        // once everything is checked, and a quieter way forward before that.
+        <Button
+          size="lg"
+          variant={results.review === 0 ? "primary" : "secondary"}
+          onClick={onNext}
+          disabled={matching}
+          className="w-full sm:w-auto"
+        >
+          {t("steps.next.share")}
+          <ArrowRight aria-hidden />
+        </Button>
       )}
 
       <div className="space-y-2">
