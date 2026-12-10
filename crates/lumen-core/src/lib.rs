@@ -15,6 +15,7 @@ pub mod processing;
 pub mod rematch;
 pub mod review;
 pub mod thresholds;
+pub mod unnamed;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

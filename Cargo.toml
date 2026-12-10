@@ -20,3 +20,7 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.lumen-export]
 opt-level = 2
+
+# Grouping thousands of 512-d embeddings (unnamed people) is a hot loop; keep it quick in debug.
+[profile.dev.package.lumen-core]
+opt-level = 2
