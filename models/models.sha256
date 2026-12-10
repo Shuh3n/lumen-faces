@@ -7,5 +7,8 @@
 0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79  face_recognition_sface_2021dec.onnx
 a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60  auraface_glintr100.onnx
 # Derived (generated locally, see scripts/):
-#   auraface_glintr100_fp16_b8.onnx = convert_fp16.py, then fix_batch.py (fixed batch 8 for DirectML)
+#   auraface_glintr100_fp16.onnx    = convert_fp16.py on auraface_glintr100.onnx (needs the pinned scripts/requirements.txt)
+#   auraface_glintr100_fp16_b8.onnx = fix_batch.py on the FP16 model (fixed batch 8 for DirectML)
+#   scripts/fetch_models.py downloads the upstream files, builds these and verifies every checksum.
+2f1bb55fd852fedb992ab44178205053e84a40d5cd322bfe851c5136c399e3ca  auraface_glintr100_fp16.onnx
 f79900a079f18abf540ccfa742128a663d33e460e779f357101c4c98900d9f33  auraface_glintr100_fp16_b8.onnx

@@ -1,0 +1,11 @@
+# Pinned so the FP16 conversion is byte-for-byte reproducible: scripts/fetch_models.py
+# checks the derived models against the SHA-256 in models/models.sha256.
+# Only needed to build the derived models (convert_fp16.py, fix_batch.py).
+numpy==2.5.5
+onnx==1.23.2
+onnxconverter-common==1.16.0
+onnxruntime==1.32.0
+protobuf==7.36.2
+ml_dtypes==0.7.0
+flatbuffers==25.12.19
+packaging==26.4
