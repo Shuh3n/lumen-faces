@@ -1,6 +1,6 @@
 [package]
 name = "lumen-export"
-version = "0.0.0"
+version.workspace = true
 edition = "2024"
 publish = false
 description = "Lumen Faces export adapter: per-person folders (hardlinks), collages and zips, resumable"

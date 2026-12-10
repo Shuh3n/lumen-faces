@@ -2,6 +2,9 @@
 resolver = "3"
 members = ["spikes/m0-engine", "crates/lumen-core", "crates/lumen-store", "crates/lumen-engine", "crates/lumen-ingest", "crates/lumen-export", "crates/lumen-cli", "src-tauri"]
 
+[workspace.package]
+version = "0.1.0"
+
 # Image work (JPEG codec, resizing, font rasterizing) is far too slow unoptimized;
 # this keeps the export tests and the chaos test quick in the dev profile.
 [profile.dev.package.image]

@@ -1,6 +1,6 @@
 [package]
 name = "lumen-store"
-version = "0.0.0"
+version.workspace = true
 edition = "2024"
 publish = false
 description = "Lumen Faces SQLite adapter: project folder, lock, migrations and the ProjectStore port"

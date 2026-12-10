@@ -1,6 +1,6 @@
 [package]
 name = "lumen-cli"
-version = "0.0.0"
+version.workspace = true
 edition = "2024"
 publish = false
 description = "Lumen Faces command-line interface (binary `lumen`): dev/debug tool and chaos-test target"
