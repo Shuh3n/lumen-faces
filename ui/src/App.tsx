@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { AppHeader } from "./components/app-header";
 import { ErrorBanner } from "./components/error-banner";
+import { Reveal } from "./components/motion";
 import { ScreenLoading } from "./components/screen-loading";
 import { ProjectHome } from "./features/project/ProjectHome";
 import { ProjectsScreen } from "./features/projects/ProjectsScreen";
@@ -38,7 +39,9 @@ export function App() {
   }, [projectOpen]);
 
   let screen;
+  let screenKey: string;
   if (summary.isPending) {
+    screenKey = "boot";
     screen = (
       <main className="grid min-h-[60vh] place-content-center">
         <p className="text-lg text-muted" role="status">
@@ -47,10 +50,13 @@ export function App() {
       </main>
     );
   } else if (summary.data && view === "review") {
+    screenKey = "review";
     screen = <ReviewScreen onLeave={() => setView("home")} onSeePeople={() => setView("people")} />;
   } else if (summary.data && view === "people") {
+    screenKey = "people";
     screen = <PeopleGalleryScreen onLeave={() => setView("home")} />;
   } else if (summary.data) {
+    screenKey = "home";
     screen = (
       <ProjectHome
         summary={summary.data}
@@ -60,13 +66,14 @@ export function App() {
       />
     );
   } else {
+    screenKey = "projects";
     screen = (
       <>
         <AppHeader onOpenSettings={openSettings} />
         <main className="mx-auto max-w-3xl space-y-6 px-4 py-10">
-          {summary.isError && (
+          <Reveal show={summary.isError}>
             <ErrorBanner error={toUserError(summary.error)} actionLabel={t("common.retry")} onAction={() => void summary.refetch()} />
-          )}
+          </Reveal>
           <ProjectsScreen />
         </main>
       </>
@@ -75,7 +82,12 @@ export function App() {
 
   return (
     <>
-      <Suspense fallback={<ScreenLoading />}>{screen}</Suspense>
+      <Suspense fallback={<ScreenLoading />}>
+        {/* A new screen fades in; the keyed wrapper restarts the animation on every change. */}
+        <div key={screenKey} className="animate-fade">
+          {screen}
+        </div>
+      </Suspense>
       {settingsLoaded && (
         <Suspense fallback={null}>
           <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
