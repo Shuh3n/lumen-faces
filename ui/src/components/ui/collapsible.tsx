@@ -31,7 +31,7 @@ export function CollapsibleTrigger({
   return (
     <CollapsiblePrimitive.Trigger
       className={cn(
-        "group inline-flex min-h-11 items-center gap-2 rounded-md px-2 font-semibold text-ink transition-interactive press hover:bg-ink/10",
+        "group inline-flex min-h-11 items-center gap-2 rounded-md px-2 font-semibold text-ink transition-interactive hover:bg-primary-soft hover:text-on-primary-soft",
         className,
       )}
       {...props}

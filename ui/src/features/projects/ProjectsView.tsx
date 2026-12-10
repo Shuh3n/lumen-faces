@@ -54,7 +54,7 @@ export function ProjectsView(props: ProjectsViewProps) {
           type="button"
           disabled={working}
           onClick={() => props.onOpenRecent(latest)}
-          className="flex min-h-28 w-full items-center gap-5 rounded-lg bg-primary px-6 py-5 text-left text-on-primary shadow-card transition-interactive press lift hover:bg-primary-hover hover:shadow-[0_10px_24px_-8px_color-mix(in_srgb,var(--primary)_55%,transparent)] disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-disabled-ink disabled:shadow-none"
+          className="flex min-h-28 w-full items-center gap-5 rounded-lg bg-primary px-6 py-5 text-left text-on-primary shadow-card transition-interactive hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-disabled-ink disabled:shadow-none"
         >
           <span className="min-w-0 flex-1">
             <span className="block truncate text-2xl font-bold">{t("projects.continue", { name: latest.name })}</span>
@@ -121,7 +121,7 @@ export function ProjectsView(props: ProjectsViewProps) {
               className={cn(
                 "flex min-h-16 w-full items-center gap-4 rounded-md border px-4 py-3 text-left transition-interactive",
                 project.exists
-                  ? "press lift border-border bg-surface shadow-card hover:border-primary hover:bg-primary-soft hover:shadow-[0_6px_16px_-6px_color-mix(in_srgb,var(--primary)_40%,transparent)]"
+                  ? "border-border bg-surface shadow-card hover:border-primary hover:bg-primary-soft"
                   : "cursor-not-allowed border-dashed border-border-strong bg-sunken text-muted",
               )}
             >

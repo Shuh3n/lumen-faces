@@ -43,13 +43,11 @@
   --card-shadow: 0 1px 2px rgb(60 40 10 / 0.06), 0 6px 20px -8px rgb(60 40 10 / 0.12);
 
   /* Motion tokens. Only transform, opacity (and the grid-rows height trick) are ever animated. */
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1); /* things entering */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1); /* things entering */
   --ease-in: cubic-bezier(0.4, 0, 1, 1); /* things leaving */
   --ease-emphasized: cubic-bezier(0.2, 0, 0, 1); /* things that expand */
   --duration: 220ms;
   --duration-micro: 150ms; /* hover, press, focus feedback */
-  --duration-dialog: 220ms;
   --duration-expand: 240ms; /* collapsibles, list items, banners */
   --duration-leave: 180ms; /* exits are quicker than entrances */
   --duration-lang: 160ms; /* language cross-fade, each half */
@@ -345,7 +343,7 @@
 
 @utility motion-overlay {
   &[data-state="open"] {
-    animation: lumen-overlay-in var(--duration-dialog) var(--ease-out) both;
+    animation: lumen-overlay-in var(--duration) var(--ease) both;
   }
   &[data-state="closed"] {
     animation: lumen-overlay-out var(--duration-leave) var(--ease-in) both;
@@ -354,7 +352,7 @@
 
 @utility motion-dialog {
   &[data-state="open"] {
-    animation: lumen-dialog-in var(--duration-dialog) var(--ease-out) both;
+    animation: lumen-dialog-in var(--duration) var(--ease) both;
   }
   &[data-state="closed"] {
     animation: lumen-dialog-out var(--duration-leave) var(--ease-in) both;
@@ -396,7 +394,7 @@
 
 @utility motion-tile {
   &[data-phase="enter"] {
-    animation: lumen-tile-in var(--duration-expand) var(--ease-out) both;
+    animation: lumen-tile-in var(--duration-expand) var(--ease) both;
   }
   &[data-phase="exit"] {
     animation: lumen-tile-out var(--duration-leave) var(--ease-in) both;
@@ -404,11 +402,18 @@
   }
 }
 
-/* Hover and press feedback shared by buttons, rows and cards. Colors, shadow and position only. */
+/* Hover feedback for rows and cards: colors only, they never move. */
 @utility transition-interactive {
+  transition-property: background-color, border-color, color;
+  transition-duration: var(--duration-micro);
+  transition-timing-function: var(--ease);
+}
+
+/* Buttons also get a lift and a press scale, so shadow and position transition as well. */
+@utility transition-button {
   transition-property: background-color, border-color, color, box-shadow, translate, scale;
   transition-duration: var(--duration-micro);
-  transition-timing-function: var(--ease-out);
+  transition-timing-function: var(--ease);
 }
 
 @utility press {
@@ -426,7 +431,7 @@
 /* Language switch: the whole page (dialogs included, their dimming overlay excepted) fades out,
  * the text changes while it is invisible, then it fades back in. See i18n/index.ts. */
 html.lang-fading body > *:not([data-motion-overlay]) {
-  transition: opacity var(--duration-lang) var(--ease-out);
+  transition: opacity var(--duration-lang) var(--ease);
 }
 
 html.lang-out body > *:not([data-motion-overlay]) {

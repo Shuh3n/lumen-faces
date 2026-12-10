@@ -7,7 +7,7 @@ import { cn } from "../../lib/utils";
 export const buttonVariants = cva(
   [
     "inline-flex items-center justify-center gap-2 rounded-md font-semibold select-none",
-    "transition-interactive press lift disabled:cursor-not-allowed",
+    "transition-button press lift disabled:cursor-not-allowed",
     // Disabled is a flat, clearly different color (never opacity) that still reads at 4.5:1.
     "disabled:border-disabled-bg disabled:bg-disabled-bg disabled:text-disabled-ink disabled:shadow-none",
     "[&_svg]:size-5 [&_svg]:shrink-0",

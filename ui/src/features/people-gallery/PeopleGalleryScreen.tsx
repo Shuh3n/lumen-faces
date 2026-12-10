@@ -140,7 +140,7 @@ function PeopleList({
                 data-person={person.id}
                 aria-label={t("peopleGallery.openPerson", { name: person.name })}
                 onClick={() => onSelect(person)}
-                className="flex min-h-24 w-full items-center gap-4 rounded-lg border-2 border-border bg-surface p-3 text-left shadow-card transition-interactive press lift hover:border-primary hover:bg-primary-soft hover:shadow-[0_8px_20px_-8px_color-mix(in_srgb,var(--primary)_45%,transparent)]"
+                className="flex min-h-24 w-full items-center gap-4 rounded-lg border-2 border-border bg-surface p-3 text-left shadow-card transition-interactive hover:border-primary hover:bg-primary-soft"
               >
                 <Thumb
                   kind="face"
