@@ -267,12 +267,66 @@ fn spanish() -> ExportOptionsDto {
     }
 }
 
+/// The same choices with the folder of the unidentified switched on.
+fn spanish_with_unidentified() -> ExportOptionsDto {
+    ExportOptionsDto {
+        include_unidentified: true,
+        ..spanish()
+    }
+}
+
+#[test]
+fn the_unidentified_folder_is_off_unless_asked_for() {
+    assert!(!ExportOptionsDto::default().include_unidentified);
+    let h = plain();
+    h.with_faces(&crowd());
+    let out = h.out();
+    let finished = h.export_and_wait(
+        &out,
+        ExportOptionsDto {
+            collages: true,
+            zips: true,
+            ..spanish()
+        },
+    );
+    assert_eq!(finished.counts.failed, 0, "{:?}", finished.failures);
+    assert_eq!(
+        names_in(&out),
+        vec!["Collages", "Persona A", "Persona B", "Zips"]
+    );
+    // Photos that also hold an unnamed person still go to that person's folder.
+    assert_eq!(names_in(&out.join("Persona A")).len(), 5);
+    assert_eq!(names_in(&out.join("Persona B")).len(), 3);
+    assert!(!out.join("Zips").join("Sin identificar.zip").exists());
+    assert!(!out.join("Collages").join("Sin identificar_01.jpg").exists());
+    assert_eq!(
+        names_in(&out.join("Zips")),
+        vec!["Persona A.zip", "Persona B.zip"]
+    );
+}
+
+#[test]
+fn the_preview_leaves_the_unidentified_out_unless_asked_for() {
+    let h = plain();
+    h.with_faces(&crowd());
+    let off = h.service.export_preview(&spanish()).expect("preview");
+    let names: Vec<&str> = off.people.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, vec!["Persona A", "Persona B"]);
+    assert_eq!(off.photo_count, 8);
+    let on = h
+        .service
+        .export_preview(&spanish_with_unidentified())
+        .expect("preview");
+    assert_eq!(on.people.len(), 3);
+    assert_eq!(on.photo_count, 10);
+}
+
 #[test]
 fn the_export_gets_a_folder_per_unnamed_person_and_one_for_the_unidentified() {
     let h = plain();
     h.with_faces(&crowd());
     let out = h.out();
-    let finished = h.export_and_wait(&out, spanish());
+    let finished = h.export_and_wait(&out, spanish_with_unidentified());
     assert_eq!(finished.counts.failed, 0);
     assert_eq!(
         names_in(&out),
@@ -295,7 +349,7 @@ fn the_folders_follow_the_language_of_the_screen() {
         &out,
         ExportOptionsDto {
             language: "en".to_owned(),
-            ..spanish()
+            ..spanish_with_unidentified()
         },
     );
     assert_eq!(names_in(&out), vec!["Person A", "Person B", "Unidentified"]);
@@ -309,7 +363,7 @@ fn named_people_keep_their_own_folder_next_to_the_unnamed_ones() {
         .name_unnamed_person(h.unnamed().people[0].key, "Ana")
         .expect("name");
     let out = h.out();
-    h.export_and_wait(&out, spanish());
+    h.export_and_wait(&out, spanish_with_unidentified());
     assert_eq!(names_in(&out), vec!["Ana", "Persona B", "Sin identificar"]);
     assert_eq!(names_in(&out.join("Ana")).len(), 5);
 }
@@ -318,7 +372,10 @@ fn named_people_keep_their_own_folder_next_to_the_unnamed_ones() {
 fn the_preview_lists_unnamed_people_and_the_unidentified() {
     let h = plain();
     h.with_faces(&crowd());
-    let preview = h.service.export_preview(&spanish()).expect("preview");
+    let preview = h
+        .service
+        .export_preview(&spanish_with_unidentified())
+        .expect("preview");
     let names: Vec<(&str, usize)> = preview
         .people
         .iter()
@@ -364,7 +421,7 @@ fn collages_and_zips_include_unnamed_people_too() {
         ExportOptionsDto {
             collages: true,
             zips: true,
-            ..spanish()
+            ..spanish_with_unidentified()
         },
     );
     assert_eq!(finished.counts.failed, 0, "{:?}", finished.failures);

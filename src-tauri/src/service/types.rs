@@ -410,6 +410,10 @@ pub struct ExportOptionsDto {
     /// Language of the screen (`es` or `en`): names the folders of the people nobody named.
     #[serde(default)]
     pub language: String,
+    /// Also make the folder of the faces nobody could identify. Off unless asked for: they may be
+    /// people who gave no reference photo and no consent.
+    #[serde(default)]
+    pub include_unidentified: bool,
 }
 
 /// What would be exported for one person.

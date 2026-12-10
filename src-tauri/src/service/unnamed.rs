@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 use lumen_core::export::{
     ExportCounts, ExportItem, ExportPhoto, ExportRun, ExportRunId, ExportStore, NewExportItem,
+    UNIDENTIFIED_PERSON,
 };
 use lumen_core::face::Embedding;
 use lumen_core::ids::{FaceId, PersonId, PhotoId, RootId};
@@ -146,7 +147,7 @@ impl Language {
 
 /// The export plan gives the people nobody named negative ids, which are never rows of
 /// `people`: "unidentified" is -1, the unnamed person with letter index `i` is `-(i + 2)`.
-const UNIDENTIFIED: PersonId = PersonId(-1);
+const UNIDENTIFIED: PersonId = UNIDENTIFIED_PERSON;
 
 fn unnamed_person_id(index: usize) -> PersonId {
     PersonId(-(i64::try_from(index).unwrap_or(i64::MAX - 2) + 2))

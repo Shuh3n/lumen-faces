@@ -23,6 +23,7 @@ fn options(folders: bool, collages: bool, zips: bool) -> ExportOptionsDto {
         person_id: None,
         event_name: "Camp".to_owned(),
         language: String::new(),
+        include_unidentified: false,
     }
 }
 

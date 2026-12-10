@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use lumen_core::export::{ExportKind, ExportRunId, ExportStatus, ExportStore};
+use lumen_core::export::{ExportKind, ExportRunId, ExportStatus, ExportStore, UNIDENTIFIED_PERSON};
 use lumen_core::processing::{RunControl, RunState};
 use lumen_export::{CollageLayout, ExportOptions, Exporter};
 use lumen_store::{Project, SqliteStore, SystemDisk};
@@ -70,6 +70,7 @@ fn to_options(view: &ExportView<'_>, dto: &ExportOptionsDto) -> Result<ExportOpt
         } else {
             String::new()
         },
+        include_unidentified: dto.include_unidentified,
     })
 }
 
@@ -138,6 +139,9 @@ impl AppService {
         let mut people = Vec::new();
         for (id, name) in view.export_people()? {
             if options.person_id.is_some_and(|wanted| wanted != id.0) {
+                continue;
+            }
+            if id == UNIDENTIFIED_PERSON && !options.include_unidentified {
                 continue;
             }
             let photo_count = view.exportable_photos(id)?.len();
@@ -528,6 +532,16 @@ mod tests {
         };
         let plain = to_options(&ExportView::new(project.store(), ""), &ticked).expect("options");
         assert_eq!(plain, ExportOptions::default());
+
+        let with_unidentified = to_options(
+            &ExportView::new(project.store(), ""),
+            &ExportOptionsDto {
+                include_unidentified: true,
+                ..ticked.clone()
+            },
+        )
+        .expect("options");
+        assert!(with_unidentified.include_unidentified);
 
         let all = to_options(
             &ExportView::new(project.store(), ""),

@@ -312,6 +312,11 @@ export type ExportOptionsDto = {
 	eventName: string,
 	/**  Language of the screen (`es` or `en`): names the folders of the people nobody named. */
 	language?: string,
+	/**
+	 *  Also make the folder of the faces nobody could identify. Off unless asked for: they may be
+	 *  people who gave no reference photo and no consent.
+	 */
+	includeUnidentified?: boolean,
 };
 
 /**  What would be exported for one person. */
