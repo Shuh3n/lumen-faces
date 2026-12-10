@@ -1,0 +1,23 @@
+name: License tools
+description: Install cargo-deny and cargo-about from their official release binaries (checksum-verified).
+runs:
+  using: composite
+  steps:
+    - name: Install cargo-deny and cargo-about
+      shell: pwsh
+      run: |
+        $tools = Join-Path $env:RUNNER_TEMP "license-tools"
+        New-Item -ItemType Directory -Path $tools -Force | Out-Null
+        $items = @(
+          @{ Repo = "EmbarkStudios/cargo-deny"; Version = "0.22.3"; Name = "cargo-deny"; Sha256 = "244ce1116e926a0c16dec32fffcaac92f6580c14768c8609c3be6861291d724c" },
+          @{ Repo = "EmbarkStudios/cargo-about"; Version = "0.9.3"; Name = "cargo-about"; Sha256 = "9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02" }
+        )
+        foreach ($t in $items) {
+          $file = "$($t.Name)-$($t.Version)-x86_64-pc-windows-msvc.tar.gz"
+          $archive = Join-Path $tools $file
+          Invoke-WebRequest "https://github.com/$($t.Repo)/releases/download/$($t.Version)/$file" -OutFile $archive
+          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $t.Sha256) { throw "$file: SHA-256 mismatch ($actual)" }
+          tar -xzf $archive -C $tools
+          Add-Content $env:GITHUB_PATH (Join-Path $tools "$($t.Name)-$($t.Version)-x86_64-pc-windows-msvc")
+        }

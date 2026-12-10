@@ -1,0 +1,108 @@
+name: Release
+
+# Push a tag such as v0.1.0 to publish a release. See docs/RELEASING.md.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The tag must match the app version
+        shell: bash
+        run: python scripts/check_version.py --tag "$GITHUB_REF_NAME"
+
+      - uses: ./.github/actions/prepare-models
+      - uses: ./.github/actions/license-tools
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: corepack pnpm install --frozen-lockfile
+
+      # Same checks as ci.yml, so a tag never ships untested code.
+      - run: cargo test --workspace --features lumen-cli/test-engine
+      - run: corepack pnpm --filter lumen-ui test
+      - run: cargo deny check
+
+      - name: Regenerate THIRD_PARTY_NOTICES.md
+        run: python scripts/generate_notices.py
+
+      # Builds the UI, then the exe, then the NSIS installer (target/release/bundle/nsis).
+      - run: corepack pnpm tauri build
+
+      - name: Collect the assets (version-less names, checksums)
+        shell: pwsh
+        run: ./scripts/collect_release_assets.ps1
+
+      # Signing runs only once the SignPath application is approved and
+      # SIGNPATH_ENABLED=true is set as a repository variable (docs/RELEASING.md).
+      - name: Upload the unsigned installer for SignPath
+        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        id: unsigned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-installer
+          path: dist/LumenFaces-setup.exe
+          if-no-files-found: error
+
+      - name: Sign the installer with SignPath
+        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Use the signed installer and refresh the checksums
+        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        shell: pwsh
+        run: |
+          Copy-Item signed/LumenFaces-setup.exe dist/LumenFaces-setup.exe -Force
+          ./scripts/write_checksums.ps1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish the GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: dist
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/LumenFaces-setup.exe \
+            dist/LumenFaces-portable.zip \
+            dist/LumenFaces-setup.exe.sha256 \
+            dist/LumenFaces-portable.zip.sha256 \
+            dist/SHA256SUMS.txt \
+            --title "Lumen Faces $GITHUB_REF_NAME" \
+            --generate-notes
