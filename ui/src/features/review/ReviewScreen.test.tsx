@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,7 +46,12 @@ function renderReview(props: Partial<Parameters<typeof ReviewScreen>[0]> = {}) {
 const question = () => screen.findByRole("heading", { level: 1 });
 
 beforeEach(() => install(5));
-afterEach(() => installBackend(null));
+// Unmount first: a late render (prefetched next face) must not run after the backend is gone,
+// where thumbUrl falls back to the real Tauri API (the old intermittent "convertFileSrc" failure).
+afterEach(() => {
+  cleanup();
+  installBackend(null);
+});
 
 describe("ReviewScreen, keyboard only", () => {
   it("asks about the first face with its suggested person and the picture to compare", async () => {
