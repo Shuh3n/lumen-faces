@@ -19,11 +19,12 @@ export function DialogContent({
 }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/55 animate-fade" />
+      <DialogPrimitive.Overlay data-motion-overlay
+        className="fixed inset-0 z-40 bg-black/55 motion-overlay" />
       <DialogPrimitive.Content
         className={cn(
           "fixed top-1/2 left-1/2 z-50 w-[min(92vw,34rem)] max-h-[90vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto",
-          "rounded-lg border border-border bg-surface p-6 shadow-card sm:p-8",
+          "motion-dialog rounded-lg border border-border bg-surface p-6 shadow-card sm:p-8",
           className,
         )}
         {...props}
@@ -32,7 +33,7 @@ export function DialogContent({
         {closeLabel && (
           <DialogPrimitive.Close
             aria-label={closeLabel}
-            className="absolute top-3 right-3 grid min-h-11 min-w-11 place-content-center rounded-md text-muted hover:bg-sunken hover:text-ink"
+            className="absolute top-3 right-3 grid min-h-11 min-w-11 place-content-center rounded-md text-muted transition-interactive press hover:bg-primary-soft hover:text-on-primary-soft"
           >
             <X className="size-6" aria-hidden />
           </DialogPrimitive.Close>
