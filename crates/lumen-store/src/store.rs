@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -604,6 +605,8 @@ fn parse_thresholds(text: &str) -> Result<MatchPolicy, StoreError> {
 #[derive(Debug)]
 pub struct SqliteStore {
     conn: Mutex<Connection>,
+    /// Set by [`SqliteStore::close`]: every later call fails instead of touching the database.
+    closed: AtomicBool,
     db_path: PathBuf,
     backups_dir: PathBuf,
 }
@@ -620,6 +623,7 @@ impl SqliteStore {
         schema::migrate(&mut conn, schema::MIGRATIONS, backups_dir)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            closed: AtomicBool::new(false),
             db_path: db_path.to_owned(),
             backups_dir: backups_dir.to_owned(),
         })
@@ -640,6 +644,7 @@ impl SqliteStore {
                 Ok((
                     Self {
                         conn: Mutex::new(conn),
+                        closed: AtomicBool::new(false),
                         db_path: db_path.to_owned(),
                         backups_dir: backups_dir.to_owned(),
                     },
@@ -655,7 +660,21 @@ impl SqliteStore {
         }
     }
 
+    /// Stops this store for good: the WAL is folded into the database and every later call
+    /// (from any thread still holding the store, such as an abandoned run) fails with a
+    /// backend error instead of writing. Used when the project is closed, so that nothing
+    /// can touch the database once another instance may have taken the project over.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        }
+    }
+
     fn conn(&self) -> Result<MutexGuard<'_, Connection>, StoreError> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(backend("the project is closed"));
+        }
         self.conn
             .lock()
             .map_err(|_| backend("database mutex poisoned"))

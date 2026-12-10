@@ -124,6 +124,24 @@ fn closing_while_the_engine_is_wedged_does_not_hang() {
 }
 
 #[test]
+fn closing_the_project_frees_its_lock_even_if_an_abandoned_engine_thread_still_lives() {
+    let (h, gate) = stuck_harness(8, 100);
+    h.service.start_processing(None).expect("start");
+    h.wait_process_finished();
+    // The first engine thread is still blocked in its call and holds a handle on the project.
+    h.service.close_project().expect("close");
+    let reopened = h
+        .service
+        .open_project(&h.project_dir("camp"))
+        .expect("the lock does not depend on the abandoned thread");
+    assert_eq!(reopened.counts.done, 8);
+    // The abandoned call returns late: it must not write into the reopened project.
+    gate.open();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(h.done(), 8);
+}
+
+#[test]
 fn a_run_that_is_stopped_while_the_engine_is_wedged_ends_without_a_new_engine() {
     let (h, gate) = stuck_harness(30, 100);
     h.service.start_processing(None).expect("start");

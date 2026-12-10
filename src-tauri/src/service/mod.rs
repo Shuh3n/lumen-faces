@@ -312,6 +312,7 @@ impl AppService {
         let project = self.take_project();
         if let Some(project) = project {
             self.backup_quietly(&project, "close");
+            project.release();
         }
         Ok(())
     }
@@ -326,6 +327,7 @@ impl AppService {
             .wait_idle(self.inner.deps.settings.shutdown_grace);
         if let Some(project) = self.take_project() {
             self.backup_quietly(&project, "shutdown");
+            project.release();
         }
     }
 

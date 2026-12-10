@@ -9,6 +9,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use crate::backup::Recovery;
 use crate::error::ProjectError;
@@ -28,7 +29,7 @@ pub struct Project {
     store: SqliteStore,
     dir: PathBuf,
     recovery: Option<Recovery>,
-    _lock: ProjectLock,
+    lock: Mutex<Option<ProjectLock>>,
 }
 
 /// What [`Project::purge_biometrics`] removed.
@@ -100,7 +101,7 @@ impl Project {
             store,
             dir: dir.to_owned(),
             recovery,
-            _lock: lock,
+            lock: Mutex::new(Some(lock)),
         })
     }
 
@@ -121,6 +122,20 @@ impl Project {
             store,
             thumbnails_removed,
         })
+    }
+
+    /// Lets go of the project now, whoever else still holds a handle on it: the store stops
+    /// answering (so a thread that was abandoned while stuck cannot write later) and the lock
+    /// is released. Without this the lock would last as long as the slowest handle.
+    /// Idempotent.
+    pub fn release(&self) {
+        self.store.close();
+        let lock = self
+            .lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        drop(lock);
     }
 
     /// The project's store.
@@ -171,6 +186,19 @@ mod tests {
             Project::create(&path),
             Err(ProjectError::AlreadyExists(_))
         ));
+    }
+
+    #[test]
+    fn release_frees_the_lock_and_stops_the_store_while_a_handle_lives() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("p.lumen");
+        let held = Project::create(&path).expect("create");
+        held.release();
+        assert!(!path.join("lock").exists(), "lock released at once");
+        assert!(held.store().people().is_err(), "the old handle is fenced");
+        held.release(); // idempotent
+        let again = Project::open(&path).expect("open while the old handle lives");
+        assert!(again.store().people().is_ok());
     }
 
     #[test]
