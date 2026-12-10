@@ -42,8 +42,17 @@
   --ring: #0e5e5b;
   --card-shadow: 0 1px 2px rgb(60 40 10 / 0.06), 0 6px 20px -8px rgb(60 40 10 / 0.12);
 
+  /* Motion tokens. Only transform, opacity (and the grid-rows height trick) are ever animated. */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1); /* things entering */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1); /* things leaving */
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1); /* things that expand */
   --duration: 220ms;
+  --duration-micro: 150ms; /* hover, press, focus feedback */
+  --duration-dialog: 220ms;
+  --duration-expand: 240ms; /* collapsibles, list items, banners */
+  --duration-leave: 180ms; /* exits are quicker than entrances */
+  --duration-lang: 160ms; /* language cross-fade, each half */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -181,7 +190,8 @@
   }
 }
 
-/* Motion is purposeful (progress, step completion) and off for people who ask for less. */
+
+/* Small purposeful motions (progress, step completion). Reduced motion is handled at the bottom. */
 @keyframes lumen-pop {
   from {
     transform: scale(0.6);
@@ -234,13 +244,212 @@
   animation: lumen-rise var(--duration) var(--ease) both;
 }
 
+/* ---------------------------------------------------------------------------------------------
+ * Motion system. Rules: only transform and opacity animate (plus grid-template-rows for height,
+ * the cheap way to expand/collapse without measuring); never `transition: all`; everything is
+ * neutralised for prefers-reduced-motion at the bottom of this file.
+ * ------------------------------------------------------------------------------------------- */
+
+@keyframes lumen-overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes lumen-overlay-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes lumen-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+}
+
+@keyframes lumen-dialog-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+}
+
+@keyframes lumen-collapsible-down {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+}
+
+@keyframes lumen-collapsible-up {
+  from {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+/* Items that appear or disappear: height via grid rows, plus a short fade and slide. The margin
+ * is animated too so the gap that `space-y-*` leaves behind does not pop. */
+@keyframes lumen-item-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(-6px);
+    margin-block: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lumen-item-out {
+  from {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(-6px);
+    margin-block: 0;
+  }
+}
+
+/* Cells of a multi-column grid cannot collapse their height: fade and scale instead. */
+@keyframes lumen-tile-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes lumen-tile-out {
+  to {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@utility motion-overlay {
+  &[data-state="open"] {
+    animation: lumen-overlay-in var(--duration-dialog) var(--ease-out) both;
+  }
+  &[data-state="closed"] {
+    animation: lumen-overlay-out var(--duration-leave) var(--ease-in) both;
+  }
+}
+
+@utility motion-dialog {
+  &[data-state="open"] {
+    animation: lumen-dialog-in var(--duration-dialog) var(--ease-out) both;
+  }
+  &[data-state="closed"] {
+    animation: lumen-dialog-out var(--duration-leave) var(--ease-in) both;
+  }
+}
+
+@utility motion-collapsible {
+  overflow: hidden;
+  &[data-state="open"] {
+    animation: lumen-collapsible-down var(--duration-expand) var(--ease-emphasized) both;
+  }
+  &[data-state="closed"] {
+    animation: lumen-collapsible-up var(--duration-leave) var(--ease-in) both;
+  }
+}
+
+/* A mounted/unmounted wrapper driven by components/motion.tsx. `data-phase` is idle, enter or exit.
+ * Overflow is clipped only while it moves, so focus rings are never cut off at rest. */
+@utility motion-item {
+  display: grid;
+  grid-template-rows: 1fr;
+  &[data-phase="enter"] {
+    animation: lumen-item-in var(--duration-expand) var(--ease-emphasized) both;
+  }
+  &[data-phase="exit"] {
+    animation: lumen-item-out var(--duration-leave) var(--ease-in) both;
+    pointer-events: none;
+  }
+  &[data-phase="enter"] > .motion-clip,
+  &[data-phase="exit"] > .motion-clip {
+    overflow: hidden;
+  }
+}
+
+@utility motion-clip {
+  min-height: 0;
+  min-width: 0;
+}
+
+@utility motion-tile {
+  &[data-phase="enter"] {
+    animation: lumen-tile-in var(--duration-expand) var(--ease-out) both;
+  }
+  &[data-phase="exit"] {
+    animation: lumen-tile-out var(--duration-leave) var(--ease-in) both;
+    pointer-events: none;
+  }
+}
+
+/* Hover and press feedback shared by buttons, rows and cards. Colors, shadow and position only. */
+@utility transition-interactive {
+  transition-property: background-color, border-color, color, box-shadow, translate, scale;
+  transition-duration: var(--duration-micro);
+  transition-timing-function: var(--ease-out);
+}
+
+@utility press {
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    scale: 0.98;
+  }
+}
+
+@utility lift {
+  &:hover:not(:disabled, [aria-disabled="true"]) {
+    translate: 0 -1px;
+  }
+}
+
+/* Language switch: the whole page (dialogs included, their dimming overlay excepted) fades out,
+ * the text changes while it is invisible, then it fades back in. See i18n/index.ts. */
+html.lang-fading body > *:not([data-motion-overlay]) {
+  transition: opacity var(--duration-lang) var(--ease-out);
+}
+
+html.lang-out body > *:not([data-motion-overlay]) {
+  opacity: 0;
+  transition-timing-function: var(--ease-in);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+    transition-delay: 0ms !important;
     scroll-behavior: auto !important;
+  }
+
+  /* No lift or press scale: position changes are what reduced motion is about. */
+  .lift:hover,
+  .press:active {
+    translate: none !important;
+    scale: none !important;
   }
 }
