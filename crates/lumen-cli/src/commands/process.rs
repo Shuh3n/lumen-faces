@@ -78,6 +78,7 @@ pub fn run(args: &ProcessArgs) -> Result<ExitCode> {
         decode_threads: threads,
         channel_capacity: threads.max(8),
         claim_batch: threads.max(4),
+        ..RunConfig::default()
     };
 
     let control = RunControl::new();

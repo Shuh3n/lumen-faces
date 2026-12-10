@@ -3,6 +3,8 @@
 
 mod backup;
 mod codec;
+mod diagnostics;
+mod disk;
 mod error;
 mod export;
 mod lock;
@@ -11,9 +13,12 @@ mod queries;
 mod schema;
 mod store;
 
+pub use backup::Recovery;
+pub use diagnostics::{DiagnosticsInput, build_diagnostics, diagnostics_text};
+pub use disk::SystemDisk;
 pub use error::ProjectError;
-pub use project::Project;
+pub use project::{Project, ProjectPurge};
 pub use store::{
-    Assignment, AssignmentSource, DecisionCounts, FaceRecord, HistoryEntry, LibraryRoot, Person,
-    PersonPhotos, ScanOutcome, SqliteStore,
+    Assignment, AssignmentSource, DecisionCounts, DeletedPerson, FaceRecord, FaceRef, HistoryEntry,
+    LibraryRoot, ModelSwitch, Person, PersonPhotos, PurgeReport, ScanOutcome, SqliteStore,
 };

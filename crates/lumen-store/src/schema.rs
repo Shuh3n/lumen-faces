@@ -187,24 +187,66 @@ pub(crate) struct MigrationReport {
     pub backup: Option<std::path::PathBuf>,
 }
 
-/// Opens `path` with the project pragmas and verifies integrity.
-pub(crate) fn open_connection(path: &Path) -> Result<Connection, StoreError> {
-    let conn = Connection::open(path).map_err(db("open database"))?;
+/// Why a database could not be opened.
+#[derive(Debug)]
+pub(crate) enum OpenFailure {
+    /// The file is damaged (not a database, failed `quick_check`, malformed
+    /// pages). Restoring a backup may help.
+    Corrupt(String),
+    /// Anything else (permissions, locked, ...). Restoring would not help.
+    Other(StoreError),
+}
+
+fn classify(context: &'static str) -> impl Fn(rusqlite::Error) -> OpenFailure {
+    move |e| match &e {
+        rusqlite::Error::SqliteFailure(f, _)
+            if matches!(
+                f.code,
+                rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
+            ) =>
+        {
+            OpenFailure::Corrupt(format!("{context}: {e}"))
+        }
+        _ => OpenFailure::Other(db(context)(e)),
+    }
+}
+
+/// Opens `path` with the project pragmas and verifies integrity, telling
+/// damage apart from other failures.
+pub(crate) fn open_connection_classified(path: &Path) -> Result<Connection, OpenFailure> {
+    let conn = Connection::open(path).map_err(classify("open database"))?;
     conn.pragma_update(None, "journal_mode", "WAL")
-        .map_err(db("set journal_mode"))?;
+        .map_err(classify("set journal_mode"))?;
     conn.pragma_update(None, "synchronous", "NORMAL")
-        .map_err(db("set synchronous"))?;
+        .map_err(classify("set synchronous"))?;
     conn.pragma_update(None, "foreign_keys", true)
-        .map_err(db("set foreign_keys"))?;
+        .map_err(classify("set foreign_keys"))?;
+    // Deleted rows (embeddings, names) are zeroed in place, not left in free pages.
+    conn.pragma_update(None, "secure_delete", true)
+        .map_err(classify("set secure_delete"))?;
     conn.busy_timeout(Duration::from_secs(5))
-        .map_err(db("set busy_timeout"))?;
+        .map_err(classify("set busy_timeout"))?;
     let verdict: String = conn
         .query_row("PRAGMA quick_check", [], |r| r.get(0))
-        .map_err(db("quick_check"))?;
+        .map_err(classify("quick_check"))?;
     if verdict != "ok" {
-        return Err(backend(format!("integrity check failed: {verdict}")));
+        return Err(OpenFailure::Corrupt(format!(
+            "integrity check failed: {verdict}"
+        )));
     }
     Ok(conn)
+}
+
+/// Opens `path` with the project pragmas and verifies integrity.
+pub(crate) fn open_connection(path: &Path) -> Result<Connection, StoreError> {
+    open_connection_classified(path).map_err(|f| match f {
+        OpenFailure::Corrupt(why) => backend(if why.starts_with("integrity check failed") {
+            why
+        } else {
+            format!("integrity check failed: {why}")
+        }),
+        OpenFailure::Other(e) => e,
+    })
 }
 
 /// Current `user_version`.

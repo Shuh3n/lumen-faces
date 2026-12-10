@@ -762,3 +762,52 @@ fn a_root_moved_between_crash_and_resume_is_followed() {
     assert!(outcome.finished);
     assert_eq!(tree(&w.out).len(), 3);
 }
+
+// ------------------------------------------------------------ M5: low disk
+
+#[test]
+fn a_full_disk_fails_the_export_early_and_the_run_stays_resumable() {
+    use lumen_core::testing::FixedDisk;
+    use lumen_export::ExportError;
+
+    let mut w = World::new(&["Ana"]);
+    w.photos_for(0, 3);
+    let prepared = Exporter::prepare(w.store(), &w.out, &all_outputs()).unwrap();
+
+    let err = Exporter::execute_guarded(
+        w.store(),
+        &w.out,
+        &prepared,
+        &RunControl::new(),
+        &Recorder::default(),
+        &FixedDisk::with_free(1024 * 1024),
+    )
+    .unwrap_err();
+    match err {
+        ExportError::LowDiskSpace(low) => {
+            assert_eq!(low.available, 1024 * 1024);
+            assert!(low.needed > low.available);
+        }
+        other => panic!("expected LowDiskSpace, got {other:?}"),
+    }
+    assert!(tree(&w.out).is_empty(), "nothing was written");
+    let counts = w.store().export_counts(prepared.run.id).unwrap();
+    assert_eq!(counts.done, 0);
+    assert!(counts.pending > 0, "the plan is kept");
+
+    // Space is freed: the same call resumes the same run and finishes.
+    let again = Exporter::prepare(w.store(), &w.out, &all_outputs()).unwrap();
+    assert!(again.resumed);
+    assert_eq!(again.run.id, prepared.run.id);
+    let outcome = Exporter::execute_guarded(
+        w.store(),
+        &w.out,
+        &again,
+        &RunControl::new(),
+        &Recorder::default(),
+        &FixedDisk::with_free(u64::MAX),
+    )
+    .unwrap();
+    assert!(outcome.finished);
+    assert_eq!(outcome.counts.failed, 0);
+}

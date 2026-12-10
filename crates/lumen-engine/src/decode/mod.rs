@@ -109,7 +109,17 @@ impl FastPhotoDecoder {
 impl PhotoDecoder for FastPhotoDecoder {
     fn decode(&self, location: &PhotoLocation) -> Result<DecodedImage, DecodeError> {
         let root = (self.resolver)(location.root_id).ok_or(DecodeError::NotFound)?;
-        self.decode_path(&root.join(&location.rel_path))
+        // A whole root that is gone (drive unplugged) is not "photo missing".
+        if !root.is_dir() {
+            return Err(DecodeError::RootUnavailable);
+        }
+        match self.decode_path(&root.join(&location.rel_path)) {
+            // The drive may vanish between the check and the read.
+            Err(DecodeError::NotFound | DecodeError::Io(_)) if !root.is_dir() => {
+                Err(DecodeError::RootUnavailable)
+            }
+            other => other,
+        }
     }
 }
 
@@ -392,5 +402,22 @@ mod tests {
             rel_path: "sub/B.JPG".into(),
         });
         assert_eq!(missing, Err(DecodeError::NotFound));
+    }
+
+    #[test]
+    fn a_root_that_is_gone_is_unavailable_not_missing() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let root = dir.path().join("usb-drive");
+        let for_resolver = root.clone();
+        let d = FastPhotoDecoder::new(move |_| Some(for_resolver.clone()));
+        let location = PhotoLocation {
+            root_id: RootId(1),
+            rel_path: "a.jpg".into(),
+        };
+        // Folder not there at all: the drive is unplugged.
+        assert_eq!(d.decode(&location), Err(DecodeError::RootUnavailable));
+        // Plugged in, file really absent: that photo is missing.
+        std::fs::create_dir_all(&root).expect("mkdir");
+        assert_eq!(d.decode(&location), Err(DecodeError::NotFound));
     }
 }

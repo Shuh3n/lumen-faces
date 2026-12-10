@@ -168,6 +168,25 @@ impl ProgressSink for ConsoleSink {
                     "GPU problem ({reason}); retrying this photo on the CPU."
                 ));
             }
+            ProgressEvent::RootUnavailable { root } => {
+                self.note(&format!(
+                    "Library folder {root} is not reachable (drive unplugged?); its photos stay pending."
+                ));
+            }
+            ProgressEvent::WatchdogFired {
+                engine_stuck,
+                timeout,
+                ..
+            } => {
+                let secs = timeout.as_secs();
+                if engine_stuck {
+                    self.note(&format!(
+                        "A photo took more than {secs} s and the engine is stuck; stopping. Run `lumen process` again to continue."
+                    ));
+                } else {
+                    self.note(&format!("A photo took more than {secs} s and was skipped."));
+                }
+            }
             ProgressEvent::Paused | ProgressEvent::Resumed => {}
             ProgressEvent::Finished { .. } => {
                 self.draw(true);

@@ -182,8 +182,15 @@ pub fn run(args: &ExportArgs) -> Result<ExitCode> {
     let control = RunControl::new();
     install_ctrl_c(control.clone())?;
     let sink = ConsoleSink::new();
-    let outcome = Exporter::run(store, &args.out, &options, &control, &sink)
-        .with_context(|| format!("export into {} failed", args.out.display()))?;
+    let outcome = Exporter::run_guarded(
+        store,
+        &args.out,
+        &options,
+        &control,
+        &sink,
+        &lumen_store::SystemDisk,
+    )
+    .with_context(|| format!("export into {} failed", args.out.display()))?;
 
     if let Err(e) = store.backup_now() {
         eprintln!("warning: final backup failed: {e}");

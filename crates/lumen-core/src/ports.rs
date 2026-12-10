@@ -28,9 +28,13 @@ pub struct DecodedImage {
 /// Why a photo could not be decoded.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DecodeError {
-    /// File does not exist (moved, drive unplugged).
+    /// File does not exist (moved, deleted) while its root is reachable.
     #[error("file not found")]
     NotFound,
+    /// The whole library root is unreachable (drive unplugged, folder moved).
+    /// The photo is not missing: it waits until the root is back or remapped.
+    #[error("library root unavailable")]
+    RootUnavailable,
     /// Format not supported (HEIC, RAW, ...).
     #[error("unsupported format: {0}")]
     Unsupported(String),
@@ -85,6 +89,9 @@ pub enum StoreError {
     /// Status transition not allowed.
     #[error(transparent)]
     Transition(#[from] TransitionError),
+    /// Not enough free disk space for the operation (backup, export).
+    #[error(transparent)]
+    LowDiskSpace(#[from] crate::disk::DiskSpaceError),
     /// Adapter-specific failure (I/O, SQL, ...).
     #[error("store backend error: {0}")]
     Backend(String),
@@ -141,6 +148,11 @@ pub trait ProjectStore: Send + Sync {
 
     /// Applies the `Fail` transition and records the reason.
     fn fail(&self, photo_id: PhotoId, reason: &str) -> Result<(), StoreError>;
+
+    /// Hands a claimed photo back (`Processing -> Pending`, attempts
+    /// unchanged): used when the photo cannot be judged yet, for example while
+    /// its library root is unplugged.
+    fn release(&self, photo_id: PhotoId) -> Result<(), StoreError>;
 
     /// `Processing -> Missing`.
     fn mark_missing(&self, photo_id: PhotoId) -> Result<(), StoreError>;
@@ -207,6 +219,25 @@ pub enum ProgressEvent {
     EngineFallback {
         /// Why.
         reason: String,
+    },
+    /// A library root could not be reached, so its photos stay pending
+    /// (not missing, not failed). Emitted once per root per run.
+    RootUnavailable {
+        /// The unreachable root.
+        root: RootId,
+    },
+    /// The per-photo watchdog fired: analyzing `photo` took longer than
+    /// `timeout`. The photo was failed as `timed out`. If `engine_stuck` is
+    /// true the engine call has not returned either, so the runner stopped
+    /// claiming work: the host should abandon this run, rebuild the engine
+    /// (for example on the CPU) and start a new run.
+    WatchdogFired {
+        /// The photo that timed out.
+        photo: PhotoId,
+        /// The configured per-photo timeout.
+        timeout: std::time::Duration,
+        /// The engine call is still blocked after a further grace period.
+        engine_stuck: bool,
     },
 }
 

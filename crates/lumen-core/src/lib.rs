@@ -3,6 +3,7 @@
 
 pub mod calibration;
 pub mod content_key;
+pub mod disk;
 pub mod enrollment;
 pub mod export;
 pub mod face;

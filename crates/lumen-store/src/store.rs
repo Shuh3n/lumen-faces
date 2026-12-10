@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use lumen_core::calibration::LabeledScores;
 use lumen_core::content_key::ContentKey;
+use lumen_core::disk::DiskSpace;
 use lumen_core::enrollment::EnrollmentStore;
 use lumen_core::face::{AnalyzedFace, BoundingBox, Detection, Embedding, FaceQuality};
 use lumen_core::ids::{FaceId, PersonId, PhotoId, RootId};
@@ -25,6 +26,7 @@ use crate::codec::{
     blob_to_f32s, blob_to_landmarks, f32s_to_blob, landmarks_to_blob, parse_quality, parse_status,
     quality_str, status_str,
 };
+use crate::disk::SystemDisk;
 use crate::error::{backend, db};
 use crate::{backup, queries as q, schema};
 
@@ -118,6 +120,9 @@ pub enum ScanOutcome {
     Moved,
     /// A `Missing` photo found again; back to `Pending`.
     Reappeared,
+    /// Same content as a known photo whose file is still where it was: a
+    /// copy, not a move. Nothing is stored, so each photo is processed once.
+    Duplicate,
 }
 
 /// A library root.
@@ -166,6 +171,56 @@ pub struct PersonPhotos {
     pub auto_photos: usize,
     /// Photos with at least one manually assigned face of this person.
     pub manual_photos: usize,
+}
+
+/// Where a face is: enough to cut its thumbnail without any in-memory index.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FaceRef {
+    /// The face.
+    pub face_id: FaceId,
+    /// Its photo.
+    pub photo_id: PhotoId,
+    /// Its box in the (oriented, downscaled) photo.
+    pub bbox: BoundingBox,
+    /// Position among the faces of the photo, by id (0-based).
+    pub index_in_photo: usize,
+}
+
+/// What [`SqliteStore::purge_biometrics`] removed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PurgeReport {
+    /// Face rows (embeddings, boxes, landmarks) deleted.
+    pub faces: usize,
+    /// Enrollment samples deleted.
+    pub enrollment_samples: usize,
+    /// Backup files deleted (they hold the same embeddings).
+    pub backups_removed: usize,
+    /// Damaged-database copies deleted.
+    pub corrupt_copies_removed: usize,
+    /// A fresh backup of the cleaned database was taken (it can fail, for
+    /// example on a full disk; the purge itself is done either way).
+    pub fresh_backup: bool,
+}
+
+/// What [`SqliteStore::switch_model`] did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ModelSwitch {
+    /// Faces of other models deleted (with their decisions and history).
+    pub faces_deleted: usize,
+    /// Finished photos queued again so the new model embeds them.
+    pub photos_requeued: usize,
+}
+
+/// What [`SqliteStore::delete_person`] removed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeletedPerson {
+    /// Enrollment samples deleted.
+    pub samples: usize,
+    /// Face decisions deleted (assigned to them, or listing them as a candidate).
+    /// Those faces are undecided again: re-run matching.
+    pub decisions: usize,
+    /// A fresh backup (without the person) replaced the old ones.
+    pub fresh_backup: bool,
 }
 
 /// A persisted face.
@@ -258,6 +313,31 @@ fn adopt_model_if_unset(conn: &Connection, model_id: &str) -> Result<(), StoreEr
             .map_err(db("tag enrollment samples"))?;
     }
     Ok(())
+}
+
+/// Fills the temp table of keys seen by a scan.
+fn load_seen(conn: &Connection, seen: &HashSet<ContentKey>) -> Result<(), StoreError> {
+    conn.execute(q::SEEN_CREATE, [])
+        .map_err(db("create scan table"))?;
+    conn.execute(q::SEEN_CLEAR, [])
+        .map_err(db("clear scan table"))?;
+    let mut add = conn
+        .prepare(q::SEEN_ADD)
+        .map_err(db("prepare scan insert"))?;
+    for key in seen {
+        add.execute([key.as_bytes().as_slice()])
+            .map_err(db("record seen key"))?;
+    }
+    Ok(())
+}
+
+/// Is the file a photo row points at still on disk?
+fn location_exists(conn: &Connection, photo: &Photo) -> bool {
+    conn.query_row(q::ROOT_PATH, [photo.root_id.0], |r| r.get::<_, String>(0))
+        .optional()
+        .ok()
+        .flatten()
+        .is_some_and(|root| Path::new(&root).join(&photo.rel_path).is_file())
 }
 
 fn embedding_from_blob(blob: &[u8]) -> Result<Embedding, StoreError> {
@@ -523,6 +603,7 @@ fn parse_thresholds(text: &str) -> Result<MatchPolicy, StoreError> {
 #[derive(Debug)]
 pub struct SqliteStore {
     conn: Mutex<Connection>,
+    db_path: PathBuf,
     backups_dir: PathBuf,
 }
 
@@ -530,13 +611,47 @@ impl SqliteStore {
     /// Opens (creating if needed) the database at `db_path`: pragmas,
     /// integrity check, then migrations (backing up an existing database
     /// into `backups_dir` first).
+    ///
+    /// A damaged database is an error here; [`SqliteStore::open_recovering`]
+    /// restores a backup instead.
     pub fn open(db_path: &Path, backups_dir: &Path) -> Result<Self, StoreError> {
         let mut conn = schema::open_connection(db_path)?;
         schema::migrate(&mut conn, schema::MIGRATIONS, backups_dir)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            db_path: db_path.to_owned(),
             backups_dir: backups_dir.to_owned(),
         })
+    }
+
+    /// Like [`SqliteStore::open`], but when the database file is damaged it
+    /// opens the newest backup that passes `quick_check` instead: the damaged
+    /// file is kept as `<db>.corrupt-<timestamp>` and the returned
+    /// [`backup::Recovery`] says what happened. Failures that are not damage
+    /// (permissions, a newer schema) are returned untouched.
+    pub fn open_recovering(
+        db_path: &Path,
+        backups_dir: &Path,
+    ) -> Result<(Self, Option<backup::Recovery>), StoreError> {
+        match schema::open_connection_classified(db_path) {
+            Ok(mut conn) => {
+                schema::migrate(&mut conn, schema::MIGRATIONS, backups_dir)?;
+                Ok((
+                    Self {
+                        conn: Mutex::new(conn),
+                        db_path: db_path.to_owned(),
+                        backups_dir: backups_dir.to_owned(),
+                    },
+                    None,
+                ))
+            }
+            Err(schema::OpenFailure::Other(e)) => Err(e),
+            Err(schema::OpenFailure::Corrupt(reason)) => {
+                let recovery = backup::restore_newest_valid(db_path, backups_dir, reason)?;
+                let store = Self::open(db_path, backups_dir)?;
+                Ok((store, Some(recovery)))
+            }
+        }
     }
 
     fn conn(&self) -> Result<MutexGuard<'_, Connection>, StoreError> {
@@ -588,6 +703,30 @@ impl SqliteStore {
                     .map_err(db("tag enrollment samples"))?;
             }
             Ok(())
+        })
+    }
+
+    /// Model change (PLAN section 6): makes `model_id` the active model,
+    /// deletes every face embedded by another model and queues those photos
+    /// again, so the next run re-embeds them. Faces (and their decisions,
+    /// manual ones included, which cascade) of the old model are discarded:
+    /// ask the user first. Enrollment samples of the old model are kept but
+    /// stop taking part in matching; the host must enroll the people again
+    /// with the new engine. Photos with no faces are left alone.
+    pub fn switch_model(&self, model_id: &str) -> Result<ModelSwitch, StoreError> {
+        self.write(|tx| {
+            tx.execute(q::META_SET, [q::ACTIVE_MODEL_KEY, model_id])
+                .map_err(db("set active model"))?;
+            let faces_deleted = count(tx, q::FACES_COUNT_OTHER_MODEL, [model_id])?;
+            let photos_requeued = tx
+                .execute(q::PHOTOS_REQUEUE_OTHER_MODEL, params![model_id, now()])
+                .map_err(db("requeue photos"))?;
+            tx.execute(q::FACES_DELETE_OTHER_MODEL, [model_id])
+                .map_err(db("delete faces of the old model"))?;
+            Ok(ModelSwitch {
+                faces_deleted,
+                photos_requeued,
+            })
         })
     }
 
@@ -668,6 +807,10 @@ impl SqliteStore {
                 return Ok(ScanOutcome::Inserted);
             };
             let moved = photo.root_id != root || photo.rel_path != rel_path;
+            if moved && photo.status != PhotoStatus::Missing && location_exists(tx, &photo) {
+                // The known file is still where it was: this is a second copy.
+                return Ok(ScanOutcome::Duplicate);
+            }
             if moved {
                 tx.execute(
                     q::PHOTO_RELOCATE,
@@ -700,20 +843,32 @@ impl SqliteStore {
         seen: &HashSet<ContentKey>,
     ) -> Result<usize, StoreError> {
         self.write(|tx| {
-            tx.execute(q::SEEN_CREATE, [])
-                .map_err(db("create scan table"))?;
-            tx.execute(q::SEEN_CLEAR, [])
-                .map_err(db("clear scan table"))?;
-            {
-                let mut add = tx.prepare(q::SEEN_ADD).map_err(db("prepare scan insert"))?;
-                for key in seen {
-                    add.execute([key.as_bytes().as_slice()])
-                        .map_err(db("record seen key"))?;
-                }
-            }
+            load_seen(tx, seen)?;
             let n = tx
                 .execute(q::PHOTOS_MARK_MISSING_UNSEEN, params![root.0, now()])
                 .map_err(db("flag missing photos"))?;
+            tx.execute(q::SEEN_CLEAR, [])
+                .map_err(db("clear scan table"))?;
+            Ok(n)
+        })
+    }
+
+    /// After a complete scan of `root`: how many `Done` photos of that root
+    /// were not seen (their files are gone).
+    ///
+    /// Decision: a finished photo keeps its status. Its faces, decisions and
+    /// thumbnails are already stored and the review/gallery screens keep
+    /// working; only exporting its original fails, one clear item error. It is
+    /// counted here so the UI can say "N photos are no longer on disk". If the
+    /// file returns (or a copy shows up), the scan relocates the same row.
+    pub fn count_stale_done(
+        &self,
+        root: RootId,
+        seen: &HashSet<ContentKey>,
+    ) -> Result<usize, StoreError> {
+        self.write(|tx| {
+            load_seen(tx, seen)?;
+            let n = count(tx, q::PHOTOS_DONE_NOT_SEEN, [root.0])?;
             tx.execute(q::SEEN_CLEAR, [])
                 .map_err(db("clear scan table"))?;
             Ok(n)
@@ -959,8 +1114,118 @@ impl SqliteStore {
 
     /// Takes a snapshot into `backups/` through the SQLite backup API,
     /// keeping the last 3. Returns the new file.
+    ///
+    /// Fails early with [`StoreError::LowDiskSpace`] when the volume cannot
+    /// hold the copy.
     pub fn backup_now(&self) -> Result<PathBuf, StoreError> {
-        self.read(|conn| backup::rotating_backup(conn, &self.backups_dir))
+        self.backup_now_with(&SystemDisk)
+    }
+
+    /// [`SqliteStore::backup_now`] with an injectable free-space probe.
+    pub fn backup_now_with(&self, disk: &dyn DiskSpace) -> Result<PathBuf, StoreError> {
+        self.read(|conn| backup::rotating_backup(conn, &self.backups_dir, disk))
+    }
+
+    // ---- face lookup
+
+    /// Where a face is, or `None` for an unknown id.
+    pub fn face(&self, id: FaceId) -> Result<Option<FaceRef>, StoreError> {
+        self.read(|conn| {
+            conn.query_row(q::FACE_REF, [id.0], |r| {
+                Ok(FaceRef {
+                    face_id: FaceId(r.get(0)?),
+                    photo_id: PhotoId(r.get(1)?),
+                    bbox: bbox_from_row(r, 2)?,
+                    index_in_photo: usize::try_from(r.get::<_, i64>(6)?).unwrap_or(0),
+                })
+            })
+            .optional()
+            .map_err(db("read face"))
+        })
+    }
+
+    // ---- privacy
+
+    /// Irreversibly deletes everything that identifies a face: all faces
+    /// (embeddings, landmarks, boxes) and with them every decision, candidate
+    /// and decision history, plus all enrollment samples, then compacts the
+    /// database so no embedding bytes remain in the file or its WAL, and
+    /// deletes the backups and damaged copies (they hold the same bytes),
+    /// leaving one fresh backup of the cleaned database.
+    ///
+    /// Kept: the photo list and statuses, library roots, people (names, no
+    /// biometric data), thresholds and everything under `exports/`. The caller
+    /// (see `Project::purge_biometrics`) also clears the thumbnail cache.
+    pub fn purge_biometrics(&self) -> Result<PurgeReport, StoreError> {
+        let mut report = PurgeReport::default();
+        {
+            let conn = self.conn()?;
+            conn.execute_batch("BEGIN IMMEDIATE")
+                .map_err(db("begin purge"))?;
+            let outcome = (|| {
+                report.enrollment_samples = count(&conn, q::SAMPLES_COUNT, [])?;
+                report.faces = count(&conn, q::FACES_COUNT, [])?;
+                conn.execute(q::FACES_DELETE_ALL, [])
+                    .map_err(db("delete faces"))?;
+                conn.execute(q::SAMPLES_DELETE_ALL, [])
+                    .map_err(db("delete enrollment samples"))?;
+                Ok::<(), StoreError>(())
+            })();
+            match outcome {
+                Ok(()) => conn.execute_batch("COMMIT").map_err(db("commit purge"))?,
+                Err(e) => {
+                    let _ = conn.execute_batch("ROLLBACK");
+                    return Err(e);
+                }
+            }
+            conn.execute_batch("VACUUM")
+                .map_err(db("compact database"))?;
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                .map_err(db("truncate wal"))?;
+        }
+        report.backups_removed = backup::remove_all_backups(&self.backups_dir)?;
+        report.corrupt_copies_removed = backup::remove_corrupt_copies(&self.db_path)?;
+        // Privacy first: the old backups are already gone; a failed fresh one
+        // is reported, not an error.
+        report.fresh_backup = self.backup_now().is_ok();
+        Ok(report)
+    }
+
+    /// Removes a person: their name, enrollment samples, every decision that
+    /// assigns a face to them or lists them as a candidate (those faces become
+    /// undecided: run matching again), their undo history and their export
+    /// records. Exported files are not touched. Older backups still hold the
+    /// person, so they are replaced by a fresh one.
+    pub fn delete_person(&self, id: PersonId) -> Result<DeletedPerson, StoreError> {
+        let mut removed = self.write(|tx| {
+            exists(tx, q::PERSON_EXISTS, id.0, "person")?;
+            let samples = count(tx, q::SAMPLES_COUNT_OF, [id.0])?;
+            let decisions = count(tx, q::PERSON_DECISIONS_COUNT, [id.0])?;
+            tx.execute(q::PERSON_DECISIONS_DELETE, [id.0])
+                .map_err(db("delete decisions"))?;
+            tx.execute(q::PERSON_HISTORY_DELETE, [id.0])
+                .map_err(db("delete history"))?;
+            tx.execute(q::PERSON_EXPORT_ITEMS_DELETE, [id.0])
+                .map_err(db("delete export records"))?;
+            tx.execute(q::PERSON_SAMPLES_DELETE, [id.0])
+                .map_err(db("delete samples"))?;
+            tx.execute(q::PERSON_DELETE, [id.0])
+                .map_err(db("delete person"))?;
+            Ok(DeletedPerson {
+                samples,
+                decisions,
+                fresh_backup: false,
+            })
+        })?;
+        {
+            let conn = self.conn()?;
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                .map_err(db("truncate wal"))?;
+        }
+        backup::remove_all_backups(&self.backups_dir)?;
+        backup::remove_corrupt_copies(&self.db_path)?;
+        removed.fresh_backup = self.backup_now().is_ok();
+        Ok(removed)
     }
 }
 
@@ -1039,6 +1304,10 @@ impl ProjectStore for SqliteStore {
 
     fn fail(&self, photo_id: PhotoId, reason: &str) -> Result<(), StoreError> {
         self.write(|tx| apply_event(tx, photo_id, PhotoEvent::Fail, Some(reason)))
+    }
+
+    fn release(&self, photo_id: PhotoId) -> Result<(), StoreError> {
+        self.write(|tx| apply_event(tx, photo_id, PhotoEvent::RecoverInFlight, None))
     }
 
     fn mark_missing(&self, photo_id: PhotoId) -> Result<(), StoreError> {

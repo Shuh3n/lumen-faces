@@ -10,12 +10,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::backup::Recovery;
 use crate::error::ProjectError;
 use crate::lock::ProjectLock;
-use crate::store::SqliteStore;
+use crate::store::{PurgeReport, SqliteStore};
 
 const DB_FILE: &str = "project.db";
 const LOCK_FILE: &str = "lock";
+const THUMBS_DIR: &str = "cache/faces";
 const SUBDIRS: [&str; 4] = ["backups", "cache/faces", "exports", "logs"];
 
 /// An open project: holds the lock for as long as it lives.
@@ -25,7 +27,17 @@ pub struct Project {
     // WAL) before the lock is released.
     store: SqliteStore,
     dir: PathBuf,
+    recovery: Option<Recovery>,
     _lock: ProjectLock,
+}
+
+/// What [`Project::purge_biometrics`] removed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ProjectPurge {
+    /// Database side: faces, samples, backups.
+    pub store: PurgeReport,
+    /// Cached face thumbnails deleted.
+    pub thumbnails_removed: usize,
 }
 
 fn io_err(what: &str, e: &std::io::Error) -> ProjectError {
@@ -37,6 +49,27 @@ fn ensure_layout(dir: &Path) -> Result<(), ProjectError> {
         fs::create_dir_all(dir.join(sub)).map_err(|e| io_err(&format!("create {sub}"), &e))?;
     }
     Ok(())
+}
+
+/// Deletes everything inside `dir` (files and subfolders), keeping `dir`.
+fn clear_dir(dir: &Path) -> Result<usize, ProjectError> {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(io_err("read thumbnail cache", &e)),
+    };
+    let mut removed = 0;
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.is_dir() {
+            removed += clear_dir(&path)?;
+            fs::remove_dir(&path).map_err(|e| io_err("remove thumbnail folder", &e))?;
+        } else {
+            fs::remove_file(&path).map_err(|e| io_err("remove thumbnail", &e))?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
 }
 
 impl Project {
@@ -61,11 +94,32 @@ impl Project {
 
     fn open_inner(dir: &Path) -> Result<Self, ProjectError> {
         let lock = ProjectLock::acquire(&dir.join(LOCK_FILE))?;
-        let store = SqliteStore::open(&dir.join(DB_FILE), &dir.join("backups"))?;
+        let (store, recovery) =
+            SqliteStore::open_recovering(&dir.join(DB_FILE), &dir.join("backups"))?;
         Ok(Self {
             store,
             dir: dir.to_owned(),
+            recovery,
             _lock: lock,
+        })
+    }
+
+    /// Set when the database was damaged and a backup was restored on open
+    /// (show the user "we restored your project from a backup from <time>").
+    pub fn recovery(&self) -> Option<&Recovery> {
+        self.recovery.as_ref()
+    }
+
+    /// Privacy purge (PLAN section 9), irreversible: deletes every embedding,
+    /// enrollment sample, decision, face thumbnail and every backup copy of
+    /// them, then compacts the database. Keeps the photo list, the people's
+    /// names, the library roots and all exported files.
+    pub fn purge_biometrics(&self) -> Result<ProjectPurge, ProjectError> {
+        let store = self.store.purge_biometrics()?;
+        let thumbnails_removed = clear_dir(&self.dir.join(THUMBS_DIR))?;
+        Ok(ProjectPurge {
+            store,
+            thumbnails_removed,
         })
     }
 

@@ -8,6 +8,9 @@ pub enum ExportError {
     /// The project database failed.
     #[error(transparent)]
     Store(#[from] StoreError),
+    /// The output volume is too full; nothing was written and the run stays resumable.
+    #[error(transparent)]
+    LowDiskSpace(#[from] lumen_core::disk::DiskSpaceError),
     /// A filesystem operation failed.
     #[error("{context}: {message}")]
     Io {

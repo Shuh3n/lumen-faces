@@ -2287,6 +2287,7 @@ dependencies = [
  "image",
  "lumen-core",
  "lumen-engine",
+ "lumen-export",
  "lumen-ingest",
  "lumen-store",
  "rand",
@@ -2379,11 +2380,13 @@ dependencies = [
 name = "lumen-store"
 version = "0.0.0"
 dependencies = [
+ "crc32fast",
  "lumen-core",
  "rusqlite",
  "tempfile",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]

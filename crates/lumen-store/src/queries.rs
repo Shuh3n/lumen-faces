@@ -50,6 +50,9 @@ pub(crate) const PHOTOS_MARK_MISSING_UNSEEN: &str =
      WHERE root_id = ?1 AND status = 'pending'
        AND content_key NOT IN (SELECT key FROM scan_seen)";
 
+pub(crate) const PHOTOS_DONE_NOT_SEEN: &str = "SELECT COUNT(*) FROM photos
+     WHERE root_id = ?1 AND status = 'done' AND content_key NOT IN (SELECT key FROM scan_seen)";
+
 // ---- roots
 pub(crate) const ROOT_INSERT: &str = "INSERT INTO library_roots(path, label) VALUES (?1, ?2)";
 pub(crate) const ROOTS_ALL: &str = "SELECT id, path, label FROM library_roots ORDER BY id";
@@ -208,3 +211,36 @@ pub(crate) const EXPORT_ITEM_FAILED: &str =
 pub(crate) const EXPORT_ITEMS_RETRY: &str = "UPDATE export_items SET status = 'pending' WHERE run_id = ?1 AND status = 'failed' AND attempts < ?2";
 pub(crate) const EXPORT_COUNTS: &str =
     "SELECT status, COUNT(*) FROM export_items WHERE run_id = ?1 GROUP BY status";
+
+// ---- hardening: face lookup, purge, person removal, diagnostics
+pub(crate) const FACE_REF: &str = "SELECT f.id, f.photo_id, f.bbox_x, f.bbox_y, f.bbox_w, f.bbox_h,
+            (SELECT COUNT(*) FROM faces g WHERE g.photo_id = f.photo_id AND g.id < f.id)
+     FROM faces f WHERE f.id = ?1";
+pub(crate) const FACES_DELETE_ALL: &str = "DELETE FROM faces";
+pub(crate) const SAMPLES_DELETE_ALL: &str = "DELETE FROM enrollment_samples";
+pub(crate) const FACES_COUNT: &str = "SELECT COUNT(*) FROM faces";
+pub(crate) const SAMPLES_COUNT: &str = "SELECT COUNT(*) FROM enrollment_samples";
+pub(crate) const SAMPLES_COUNT_OF: &str =
+    "SELECT COUNT(*) FROM enrollment_samples WHERE person_id = ?1";
+pub(crate) const PERSON_DECISIONS_COUNT: &str = "SELECT COUNT(*) FROM assignments
+     WHERE person_id = ?1
+        OR face_id IN (SELECT face_id FROM assignment_candidates WHERE person_id = ?1)";
+pub(crate) const PERSON_DECISIONS_DELETE: &str = "DELETE FROM assignments
+     WHERE person_id = ?1
+        OR face_id IN (SELECT face_id FROM assignment_candidates WHERE person_id = ?1)";
+pub(crate) const PERSON_HISTORY_DELETE: &str =
+    "DELETE FROM assignment_history WHERE old_person_id = ?1 OR new_person_id = ?1";
+pub(crate) const PERSON_EXPORT_ITEMS_DELETE: &str = "DELETE FROM export_items WHERE person_id = ?1";
+pub(crate) const PERSON_SAMPLES_DELETE: &str =
+    "DELETE FROM enrollment_samples WHERE person_id = ?1";
+pub(crate) const PERSON_DELETE: &str = "DELETE FROM people WHERE id = ?1";
+pub(crate) const RECENT_ERRORS: &str =
+    "SELECT content_key, status, attempts, last_error, updated_at FROM photos
+     WHERE last_error IS NOT NULL ORDER BY updated_at DESC, id DESC LIMIT ?1";
+pub(crate) const EXPORT_ITEM_STATUS_COUNTS: &str =
+    "SELECT status, COUNT(*) FROM export_items GROUP BY status";
+pub(crate) const PHOTOS_REQUEUE_OTHER_MODEL: &str =
+    "UPDATE photos SET status = 'pending', attempts = 0, last_error = NULL, updated_at = ?2
+     WHERE status = 'done' AND id IN (SELECT DISTINCT photo_id FROM faces WHERE model_id <> ?1)";
+pub(crate) const FACES_COUNT_OTHER_MODEL: &str = "SELECT COUNT(*) FROM faces WHERE model_id <> ?1";
+pub(crate) const FACES_DELETE_OTHER_MODEL: &str = "DELETE FROM faces WHERE model_id <> ?1";

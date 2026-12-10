@@ -54,6 +54,18 @@ pub fn run(project: &Path) -> Result<ExitCode> {
         total.missing,
         total.unreadable
     );
+    if total.duplicates > 0 {
+        println!(
+            "{} duplicate files were ignored (each photo is processed once).",
+            total.duplicates
+        );
+    }
+    if total.stale > 0 {
+        println!(
+            "{} finished photos are no longer on disk; their results are kept but exporting them will fail.",
+            total.stale
+        );
+    }
     if failed_roots > 0 {
         bail!("{failed_roots} root(s) could not be scanned");
     }

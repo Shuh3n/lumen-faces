@@ -108,6 +108,12 @@ pub struct ScanSummary {
     pub reappeared: usize,
     /// Pending photos no longer found.
     pub missing: usize,
+    /// Copies of a photo that is already known and still in place (each
+    /// photo is processed once; the copy is ignored).
+    pub duplicates: usize,
+    /// Finished photos whose file is gone. They keep their status and faces;
+    /// only exporting their originals will fail.
+    pub stale: usize,
     /// Files that could not be read.
     pub unreadable: usize,
 }
@@ -121,6 +127,8 @@ impl ScanSummary {
         self.moved += other.moved;
         self.reappeared += other.reappeared;
         self.missing += other.missing;
+        self.duplicates += other.duplicates;
+        self.stale += other.stale;
         self.unreadable += other.unreadable;
     }
 }
@@ -216,10 +224,12 @@ pub fn scan_root_observed(
             ScanOutcome::Unchanged => summary.unchanged += 1,
             ScanOutcome::Moved => summary.moved += 1,
             ScanOutcome::Reappeared => summary.reappeared += 1,
+            ScanOutcome::Duplicate => summary.duplicates += 1,
         }
     }
     if walk.errors.is_empty() && summary.unreadable == 0 {
         summary.missing = store.mark_missing_except(root.id, &seen)?;
+        summary.stale = store.count_stale_done(root.id, &seen)?;
     } else {
         observer.warning(&format!(
             "some files or folders could not be read, so missing photos were not flagged for root {}",
@@ -349,6 +359,87 @@ mod tests {
         ));
         use lumen_core::ports::ProjectStore;
         assert_eq!(f.project.store().counts().expect("counts").missing, 0);
+    }
+
+    fn finish_photo(f: &Fixture, rel: &str) -> lumen_core::ids::PhotoId {
+        use lumen_core::ports::ProjectStore;
+        let photo = f
+            .project
+            .store()
+            .photo_by_rel_path(f.root.id, rel)
+            .expect("lookup")
+            .expect("known photo");
+        let claimed = f.project.store().claim_next(None, 100).expect("claim");
+        assert!(claimed.iter().any(|p| p.id == photo.id));
+        f.project
+            .store()
+            .complete(photo.id, vec![lumen_core::testing::face(&[1.0], 80.0)], "m")
+            .expect("complete");
+        photo.id
+    }
+
+    #[test]
+    fn a_finished_photo_whose_file_disappears_stays_done_and_is_counted_stale() {
+        use lumen_core::photo::PhotoStatus;
+        use lumen_core::ports::ProjectStore;
+        let f = fixture();
+        write(&f.lib, "a.jpg", b"alpha");
+        scan(&f);
+        let id = finish_photo(&f, "a.jpg");
+
+        fs::remove_file(f.lib.join("a.jpg")).expect("delete original");
+        let s = scan(&f);
+        assert_eq!((s.stale, s.missing), (1, 0));
+        let photo = f.project.store().photo(id).expect("read").expect("row");
+        assert_eq!(photo.status, PhotoStatus::Done, "finished work is kept");
+        assert_eq!(
+            f.project.store().faces_of_photo(id).expect("faces").len(),
+            1,
+            "its faces and decisions stay"
+        );
+        assert_eq!(f.project.store().counts().expect("counts").done, 1);
+
+        // The file comes back: the same row is found again, nothing re-queued.
+        write(&f.lib, "a.jpg", b"alpha");
+        let s = scan(&f);
+        assert_eq!((s.stale, s.unchanged, s.inserted), (0, 1, 0));
+    }
+
+    #[test]
+    fn duplicate_files_are_processed_once_and_the_copy_is_ignored() {
+        use lumen_core::ports::ProjectStore;
+        let f = fixture();
+        write(&f.lib, "a.jpg", b"same bytes");
+        write(&f.lib, "copy/a-copy.jpg", b"same bytes");
+        let first = scan(&f);
+        assert_eq!(
+            (first.files, first.inserted, first.duplicates),
+            (2, 1, 1),
+            "first path in sorted order wins"
+        );
+        assert_eq!(f.project.store().counts().expect("counts").pending, 1);
+        let kept = f
+            .project
+            .store()
+            .photo_by_rel_path(f.root.id, "a.jpg")
+            .expect("lookup");
+        assert!(kept.is_some(), "the first copy owns the row");
+
+        // Rescans are stable: no flapping between the two paths.
+        let again = scan(&f);
+        assert_eq!((again.unchanged, again.duplicates, again.moved), (1, 1, 0));
+
+        // If the owning copy is deleted, the surviving copy takes over the row.
+        fs::remove_file(f.lib.join("a.jpg")).expect("remove first copy");
+        let s = scan(&f);
+        assert_eq!((s.moved, s.duplicates, s.missing), (1, 0, 0));
+        assert!(
+            f.project
+                .store()
+                .photo_by_rel_path(f.root.id, "copy/a-copy.jpg")
+                .expect("lookup")
+                .is_some()
+        );
     }
 
     #[test]

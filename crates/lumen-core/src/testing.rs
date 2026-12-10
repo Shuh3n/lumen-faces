@@ -2,7 +2,7 @@
 //! Enabled by `cfg(test)` or the `testing` feature.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -366,6 +366,10 @@ impl ProjectStore for FakeStore {
 
     fn fail(&self, photo_id: PhotoId, reason: &str) -> Result<(), StoreError> {
         self.apply(photo_id, PhotoEvent::Fail, Some(reason))
+    }
+
+    fn release(&self, photo_id: PhotoId) -> Result<(), StoreError> {
+        self.apply(photo_id, PhotoEvent::RecoverInFlight, None)
     }
 
     fn mark_missing(&self, photo_id: PhotoId) -> Result<(), StoreError> {
@@ -739,6 +743,11 @@ impl FakeDecoder {
         self.fail(rel_path, DecodeError::NotFound)
     }
 
+    /// Makes `rel_path` report `RootUnavailable` (its drive is unplugged).
+    pub fn root_unavailable(self, rel_path: &str) -> Self {
+        self.fail(rel_path, DecodeError::RootUnavailable)
+    }
+
     /// Makes `rel_path` report `Corrupt`.
     pub fn corrupt(self, rel_path: &str) -> Self {
         self.fail(rel_path, DecodeError::Corrupt("scripted".into()))
@@ -787,6 +796,58 @@ pub struct FakeEngine {
     faces_for: HashMap<Vec<u8>, Vec<AnalyzedFace>>,
     recoverable: bool,
     recoveries: usize,
+    hang_on: HashMap<Vec<u8>, Arc<Gate>>,
+}
+
+/// A door that blocks threads until opened; scripts a stuck engine call.
+#[derive(Debug, Default)]
+pub struct Gate {
+    open: Mutex<bool>,
+    cond: Condvar,
+}
+
+impl Gate {
+    /// A closed gate.
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    /// Opens the gate; blocked threads continue, later waiters pass at once.
+    pub fn open(&self) {
+        *self.open.lock().expect("gate poisoned") = true;
+        self.cond.notify_all();
+    }
+
+    /// Blocks until the gate is open.
+    pub fn wait(&self) {
+        let mut open = self.open.lock().expect("gate poisoned");
+        while !*open {
+            open = self.cond.wait(open).expect("gate poisoned");
+        }
+    }
+}
+
+/// Scripted [`crate::disk::DiskSpace`].
+#[derive(Clone, Copy, Debug)]
+pub struct FixedDisk(Option<u64>);
+
+impl FixedDisk {
+    /// Reports exactly `bytes` free.
+    pub fn with_free(bytes: u64) -> Self {
+        Self(Some(bytes))
+    }
+
+    /// The free space cannot be read.
+    pub fn unreadable() -> Self {
+        Self(None)
+    }
+}
+
+impl crate::disk::DiskSpace for FixedDisk {
+    fn available_bytes(&self, _dir: &std::path::Path) -> std::io::Result<u64> {
+        self.0
+            .ok_or_else(|| std::io::Error::other("free space unreadable"))
+    }
 }
 
 impl FakeEngine {
@@ -816,6 +877,14 @@ impl FakeEngine {
     /// Fails with `DeviceLost` the first time the image named `name` is seen.
     pub fn device_lost_once_on(mut self, name: &str) -> Self {
         self.device_lost_once.insert(name.as_bytes().to_vec());
+        self
+    }
+
+    /// Blocks inside `analyze` for the image named `name` until `gate` opens
+    /// (a hung native call).
+    pub fn hang_on(mut self, name: &str, gate: &Arc<Gate>) -> Self {
+        self.hang_on
+            .insert(name.as_bytes().to_vec(), Arc::clone(gate));
         self
     }
 
@@ -850,6 +919,9 @@ impl FaceEngine for FakeEngine {
     fn analyze(&mut self, image: &DecodedImage) -> Result<Vec<AnalyzedFace>, EngineError> {
         if !self.delay.is_zero() {
             thread::sleep(self.delay);
+        }
+        if let Some(gate) = self.hang_on.get(&image.rgb) {
+            gate.wait();
         }
         if self.device_lost_on.contains(&image.rgb) || self.device_lost_once.remove(&image.rgb) {
             return Err(EngineError::DeviceLost("scripted".into()));

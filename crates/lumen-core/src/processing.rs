@@ -1,14 +1,15 @@
 //! Processing runner: decode pool -> single inference stage -> single writer.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use crossbeam_channel::{Receiver, Sender, bounded};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
 
 use crate::face::AnalyzedFace;
-use crate::ids::PhotoId;
+use crate::ids::{PhotoId, RootId};
 use crate::photo::Photo;
 use crate::ports::{
     DecodeError, DecodedImage, EngineError, FaceEngine, PhotoDecoder, PhotoLocation, ProgressEvent,
@@ -78,7 +79,22 @@ pub struct RunConfig {
     pub channel_capacity: usize,
     /// Photos claimed per store call; a crash loses at most in-flight photos.
     pub claim_batch: usize,
+    /// Per-photo watchdog on the inference stage (`None` disables it).
+    ///
+    /// When one `analyze` call takes longer, the photo is failed with the
+    /// reason `timed out` (it counts as an attempt) and the run goes on. A
+    /// native call that never returns cannot be cancelled in-process, so the
+    /// call stays blocked on its own thread: the runner waits one more
+    /// timeout for it and, if it is still blocked, emits
+    /// [`ProgressEvent::WatchdogFired`] with `engine_stuck = true`, hands every
+    /// claimed photo back and stops claiming. [`Runner::run`] itself cannot
+    /// return until the blocked call does, so a host that sees `engine_stuck`
+    /// abandons that run thread, builds a fresh engine and starts a new run.
+    pub photo_timeout: Option<Duration>,
 }
+
+/// Default per-photo watchdog (PLAN section 6).
+pub const DEFAULT_PHOTO_TIMEOUT: Duration = Duration::from_secs(60);
 
 impl Default for RunConfig {
     fn default() -> Self {
@@ -86,6 +102,7 @@ impl Default for RunConfig {
             decode_threads: 4,
             channel_capacity: 8,
             claim_batch: 4,
+            photo_timeout: Some(DEFAULT_PHOTO_TIMEOUT),
         }
     }
 }
@@ -111,6 +128,15 @@ enum WriteJob {
     Unsupported {
         id: PhotoId,
         reason: String,
+    },
+    /// Hand the photo back untouched (engine wedged, run halted).
+    Release {
+        id: PhotoId,
+    },
+    /// The photo's root is unreachable: hand it back and tell the host once.
+    Defer {
+        id: PhotoId,
+        root: RootId,
     },
 }
 
@@ -158,9 +184,11 @@ impl Runner {
         let (dec_tx, dec_rx) = bounded::<Decoded>(cap);
         let (write_tx, write_rx) = bounded::<WriteJob>(cap);
         let errors_ref = &errors;
+        let halt = AtomicBool::new(false);
+        let halt_ref = &halt;
 
         thread::scope(|scope| {
-            scope.spawn(move || feed(store, sink, control, config, job_tx, errors_ref));
+            scope.spawn(move || feed(store, sink, control, config, halt_ref, job_tx, errors_ref));
             for _ in 0..config.decode_threads.max(1) {
                 let rx = job_rx.clone();
                 let tx = dec_tx.clone();
@@ -169,7 +197,15 @@ impl Runner {
             drop(job_rx);
             drop(dec_tx);
             scope.spawn(move || write(store, sink, write_rx, errors_ref));
-            infer(engine, sink, dec_rx, write_tx);
+            infer(
+                scope,
+                engine,
+                sink,
+                dec_rx,
+                write_tx,
+                config.photo_timeout,
+                halt_ref,
+            );
         });
 
         let counts = store.counts()?;
@@ -186,6 +222,7 @@ fn feed<S, K>(
     sink: &K,
     control: &RunControl,
     config: &RunConfig,
+    halt: &AtomicBool,
     tx: Sender<Photo>,
     errors: &ErrorSlot,
 ) where
@@ -194,6 +231,9 @@ fn feed<S, K>(
 {
     let mut cursor = None;
     loop {
+        if halt.load(Ordering::SeqCst) {
+            return;
+        }
         match control.state() {
             RunState::Stopping => return,
             RunState::Paused => {
@@ -268,38 +308,147 @@ where
     }
 }
 
-fn infer<E, K>(engine: &mut E, sink: &K, rx: Receiver<Decoded>, tx: Sender<WriteJob>)
+/// Result of one analysis, as the engine thread reports it.
+struct Reply {
+    result: Result<Vec<AnalyzedFace>, EngineError>,
+    model_id: String,
+}
+
+/// The engine, driven from its own thread so a hung call cannot hang the run.
+fn engine_thread<E, K>(engine: &mut E, sink: &K, rx: Receiver<DecodedImage>, tx: Sender<Reply>)
 where
     E: FaceEngine + ?Sized,
     K: ProgressSink + ?Sized,
 {
+    for image in rx {
+        let result = analyze_with_recovery(engine, sink, &image);
+        let model_id = engine.model_id().to_owned();
+        if tx.send(Reply { result, model_id }).is_err() {
+            return;
+        }
+    }
+}
+
+fn complete_or_fail(id: PhotoId, reply: Reply) -> WriteJob {
+    match reply.result {
+        Ok(faces) => WriteJob::Complete {
+            id,
+            faces,
+            model_id: reply.model_id,
+        },
+        Err(err) => WriteJob::Fail {
+            id,
+            reason: err.to_string(),
+        },
+    }
+}
+
+fn failed_decode(photo: &Photo, error: DecodeError) -> WriteJob {
+    let id = photo.id;
+    match error {
+        DecodeError::NotFound => WriteJob::Missing { id },
+        DecodeError::RootUnavailable => WriteJob::Defer {
+            id,
+            root: photo.root_id,
+        },
+        DecodeError::Unsupported(reason) => WriteJob::Unsupported { id, reason },
+        other => WriteJob::Fail {
+            id,
+            reason: other.to_string(),
+        },
+    }
+}
+
+fn infer<'scope, 'env, E, K>(
+    scope: &'scope thread::Scope<'scope, 'env>,
+    engine: &'env mut E,
+    sink: &'env K,
+    rx: Receiver<Decoded>,
+    tx: Sender<WriteJob>,
+    timeout: Option<Duration>,
+    halt: &AtomicBool,
+) where
+    E: FaceEngine + ?Sized,
+    K: ProgressSink + ?Sized,
+{
+    let Some(timeout) = timeout else {
+        for item in rx {
+            let job = match item {
+                Decoded::Image { photo, image } => {
+                    let reply = Reply {
+                        result: analyze_with_recovery(engine, sink, &image),
+                        model_id: engine.model_id().to_owned(),
+                    };
+                    complete_or_fail(photo.id, reply)
+                }
+                Decoded::Failed { photo, error } => failed_decode(&photo, error),
+            };
+            if tx.send(job).is_err() {
+                return;
+            }
+        }
+        return;
+    };
+
+    let (req_tx, req_rx) = bounded::<DecodedImage>(1);
+    let (rep_tx, rep_rx) = bounded::<Reply>(1);
+    scope.spawn(move || engine_thread(engine, sink, req_rx, rep_tx));
+
     for item in rx {
         let job = match item {
-            Decoded::Image { photo, image } => match analyze_with_recovery(engine, sink, &image) {
-                Ok(faces) => WriteJob::Complete {
-                    id: photo.id,
-                    faces,
-                    model_id: engine.model_id().to_owned(),
-                },
-                Err(err) => WriteJob::Fail {
-                    id: photo.id,
-                    reason: err.to_string(),
-                },
-            },
-            Decoded::Failed { photo, error } => match error {
-                DecodeError::NotFound => WriteJob::Missing { id: photo.id },
-                DecodeError::Unsupported(reason) => WriteJob::Unsupported {
-                    id: photo.id,
-                    reason,
-                },
-                other => WriteJob::Fail {
-                    id: photo.id,
-                    reason: other.to_string(),
-                },
-            },
+            Decoded::Failed { photo, error } => failed_decode(&photo, error),
+            Decoded::Image { photo, .. } if halt.load(Ordering::SeqCst) => {
+                WriteJob::Release { id: photo.id }
+            }
+            Decoded::Image { photo, image } => {
+                watched_analysis(photo.id, image, &req_tx, &rep_rx, timeout, sink, halt)
+            }
         };
         if tx.send(job).is_err() {
             return;
+        }
+    }
+    // Dropping `req_tx` lets the engine thread end once any blocked call returns.
+}
+
+/// Sends `image` to the engine thread and waits at most `timeout`.
+fn watched_analysis<K: ProgressSink + ?Sized>(
+    id: PhotoId,
+    image: DecodedImage,
+    req_tx: &Sender<DecodedImage>,
+    rep_rx: &Receiver<Reply>,
+    timeout: Duration,
+    sink: &K,
+    halt: &AtomicBool,
+) -> WriteJob {
+    if req_tx.send(image).is_err() {
+        halt.store(true, Ordering::SeqCst);
+        return WriteJob::Release { id };
+    }
+    match rep_rx.recv_timeout(timeout) {
+        Ok(reply) => complete_or_fail(id, reply),
+        Err(RecvTimeoutError::Timeout) => {
+            // Grace period: a merely slow call may still come back.
+            let engine_stuck = rep_rx.recv_timeout(timeout).is_err();
+            if engine_stuck {
+                halt.store(true, Ordering::SeqCst);
+            }
+            sink.emit(ProgressEvent::WatchdogFired {
+                photo: id,
+                timeout,
+                engine_stuck,
+            });
+            WriteJob::Fail {
+                id,
+                reason: "timed out".into(),
+            }
+        }
+        Err(RecvTimeoutError::Disconnected) => {
+            halt.store(true, Ordering::SeqCst);
+            WriteJob::Fail {
+                id,
+                reason: "engine stopped unexpectedly".into(),
+            }
         }
     }
 }
@@ -309,6 +458,7 @@ where
     S: ProjectStore + ?Sized,
     K: ProgressSink + ?Sized,
 {
+    let mut unavailable_roots: HashSet<RootId> = HashSet::new();
     for job in rx {
         let outcome = match job {
             WriteJob::Complete {
@@ -333,6 +483,20 @@ where
             WriteJob::Unsupported { id, reason } => store
                 .mark_unsupported(id, &reason)
                 .map(|()| ProgressEvent::PhotoFailed { id, reason }),
+            WriteJob::Release { id } => {
+                if let Err(err) = store.release(id) {
+                    record(errors, err);
+                }
+                continue;
+            }
+            WriteJob::Defer { id, root } => {
+                if let Err(err) = store.release(id) {
+                    record(errors, err);
+                } else if unavailable_roots.insert(root) {
+                    sink.emit(ProgressEvent::RootUnavailable { root });
+                }
+                continue;
+            }
         };
         match outcome {
             Ok(event) => sink.emit(event),

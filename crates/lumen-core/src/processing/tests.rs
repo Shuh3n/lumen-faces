@@ -8,6 +8,7 @@ fn cfg() -> RunConfig {
         decode_threads: 3,
         channel_capacity: 2,
         claim_batch: 2,
+        ..RunConfig::default()
     }
 }
 
@@ -238,6 +239,7 @@ fn pause_stops_new_claims_until_resume() {
         decode_threads: 2,
         channel_capacity: 2,
         claim_batch: 1,
+        ..RunConfig::default()
     };
 
     thread::scope(|s| {
@@ -359,4 +361,176 @@ fn run_control_state_machine() {
     c.resume();
     c.pause();
     assert_eq!(c.state(), RunState::Stopping, "stop is terminal");
+}
+
+// ------------------------------------------------------------ M5: hardening
+
+use crate::testing::Gate;
+
+fn watchdog_cfg(timeout_ms: u64) -> RunConfig {
+    RunConfig {
+        photo_timeout: Some(Duration::from_millis(timeout_ms)),
+        ..cfg()
+    }
+}
+
+#[test]
+fn a_hung_engine_times_out_the_photo_halts_cleanly_and_a_new_run_finishes() {
+    let store = FakeStore::new();
+    let ids = store.add_photos(6);
+    let gate = Gate::new();
+    let sink = RecordingSink::new();
+    let config = watchdog_cfg(40);
+
+    let counts = thread::scope(|s| {
+        let handle = s.spawn(|| {
+            let mut engine = FakeEngine::new().hang_on("p001.jpg", &gate);
+            Runner::run(
+                &store,
+                &FakeDecoder::new(),
+                &mut engine,
+                &sink,
+                &RunControl::new(),
+                &config,
+            )
+            .expect("run")
+        });
+        wait_until("engine_stuck watchdog event", || {
+            sink.any(|e| {
+                matches!(
+                    e,
+                    ProgressEvent::WatchdogFired {
+                        engine_stuck: true,
+                        ..
+                    }
+                )
+            })
+        });
+        // The native call never returns on its own; the test frees it so the
+        // run thread can end (a real host abandons the thread instead).
+        gate.open();
+        handle.join().expect("runner thread")
+    });
+
+    let hung = store.photo(ids[1]);
+    assert_eq!(
+        (hung.status, hung.attempts),
+        (PhotoStatus::Pending, 1),
+        "timeout counts as an attempt"
+    );
+    assert_eq!(hung.last_error.as_deref(), Some("timed out"));
+    assert_eq!(counts.processing, 0, "claimed photos were handed back");
+    assert_eq!(counts.failed, 0);
+    assert!(counts.pending >= 1 && counts.done >= 1);
+    assert!(sink.any(|e| matches!(
+        e,
+        ProgressEvent::WatchdogFired { photo, .. } if *photo == ids[1]
+    )));
+
+    // The host rebuilds the engine and runs again: everything completes.
+    let counts = run_fast(&store, &FakeDecoder::new(), &RecordingSink::new());
+    assert_eq!(counts.done, 6);
+    assert_eq!(store.photo(ids[1]).attempts, 1, "no extra attempt charged");
+}
+
+#[test]
+fn a_slow_call_that_returns_in_the_grace_period_fails_only_its_photo() {
+    let store = FakeStore::new();
+    let ids = store.add_photos(5);
+    let gate = Gate::new();
+    let sink = RecordingSink::new();
+    let config = watchdog_cfg(150);
+
+    let counts = thread::scope(|s| {
+        let handle = s.spawn(|| {
+            let mut engine = FakeEngine::new().hang_on("p002.jpg", &gate);
+            Runner::run(
+                &store,
+                &FakeDecoder::new(),
+                &mut engine,
+                &sink,
+                &RunControl::new(),
+                &config,
+            )
+            .expect("run")
+        });
+        wait_until("first timeout", || {
+            sink.any(|e| matches!(e, ProgressEvent::PhotoDone { .. }))
+        });
+        // Past the first timeout (150 ms), inside the grace period (300 ms).
+        thread::sleep(Duration::from_millis(220));
+        gate.open();
+        handle.join().expect("runner thread")
+    });
+
+    assert!(sink.any(|e| matches!(
+        e,
+        ProgressEvent::WatchdogFired {
+            engine_stuck: false,
+            ..
+        }
+    )));
+    let slow = store.photo(ids[2]);
+    assert_eq!((slow.status, slow.attempts), (PhotoStatus::Pending, 1));
+    assert_eq!(slow.last_error.as_deref(), Some("timed out"));
+    assert_eq!(counts.done, 4, "the run carried on with the other photos");
+    assert_eq!(counts.processing, 0);
+}
+
+#[test]
+fn a_disabled_watchdog_never_fires() {
+    let store = FakeStore::new();
+    store.add_photos(3);
+    let sink = RecordingSink::new();
+    let config = RunConfig {
+        photo_timeout: None,
+        ..cfg()
+    };
+    let mut engine = FakeEngine::new().slow(Duration::from_millis(20));
+    let counts = Runner::run(
+        &store,
+        &FakeDecoder::new(),
+        &mut engine,
+        &sink,
+        &RunControl::new(),
+        &config,
+    )
+    .expect("run");
+    assert_eq!(counts.done, 3);
+    assert!(!sink.any(|e| matches!(e, ProgressEvent::WatchdogFired { .. })));
+}
+
+#[test]
+fn photos_of_an_unplugged_root_stay_pending_not_missing_and_resume_later() {
+    let store = FakeStore::new();
+    let ids = store.add_photos(4);
+    let sink = RecordingSink::new();
+    let unplugged = FakeDecoder::new()
+        .root_unavailable("p001.jpg")
+        .root_unavailable("p002.jpg");
+    let counts = run_fast(&store, &unplugged, &sink);
+    assert_eq!(
+        counts,
+        StatusCounts {
+            done: 2,
+            pending: 2,
+            ..Default::default()
+        },
+        "nothing is flagged missing or failed"
+    );
+    for id in [ids[1], ids[2]] {
+        let p = store.photo(id);
+        assert_eq!((p.status, p.attempts), (PhotoStatus::Pending, 0));
+    }
+    let announced = sink
+        .events()
+        .iter()
+        .filter(|e| matches!(e, ProgressEvent::RootUnavailable { .. }))
+        .count();
+    assert_eq!(announced, 1, "announced once per root, not once per photo");
+    assert!(!sink.any(|e| matches!(e, ProgressEvent::PhotoFailed { .. })));
+
+    // The drive comes back: the same queue finishes without a rescan.
+    let counts = run_fast(&store, &FakeDecoder::new(), &RecordingSink::new());
+    assert_eq!(counts.done, 4);
 }
