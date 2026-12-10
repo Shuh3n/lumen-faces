@@ -6,6 +6,10 @@
 //! cargo run --release -p lumen-engine --example similarity -- --dir testdata/private/inbox --all-faces
 //! ```
 //!
+//! `--export <dir>` then copies every photo into one folder per group (at the first threshold),
+//! named `<prefix> A`, `<prefix> B`, ... from the biggest group down: a photo with several
+//! people lands in each of their folders.
+//!
 //! `--all-faces` compares every good-quality face of every photo instead of only the largest
 //! one, so group photos show which of their faces joined which group.
 //!
@@ -50,6 +54,56 @@ struct Args {
     /// Compare every good-quality face, not only the largest one per photo.
     #[arg(long)]
     all_faces: bool,
+    /// Copy the photos into one folder per group under this directory.
+    #[arg(long)]
+    export: Option<PathBuf>,
+    /// Folder name prefix used by `--export`.
+    #[arg(long, default_value = "Person")]
+    prefix: String,
+}
+
+fn letters(mut i: usize) -> String {
+    let mut out = Vec::new();
+    loop {
+        out.push(b'A' + (i % 26) as u8);
+        if i < 26 {
+            break;
+        }
+        i = i / 26 - 1;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap()
+}
+
+fn export(dir: &Path, prefix: &str, files: &[PathBuf], entries: &[Entry], groups: Vec<Vec<usize>>) {
+    let mut by_photo: Vec<Vec<usize>> = groups
+        .into_iter()
+        .map(|g| {
+            let mut photos: Vec<usize> = g.iter().map(|&i| entries[i].photo).collect();
+            photos.sort_unstable();
+            photos.dedup();
+            photos
+        })
+        .collect();
+    by_photo.sort_by_key(|photos| (std::cmp::Reverse(photos.len()), photos[0]));
+    std::fs::create_dir_all(dir).expect("create export dir");
+    println!("
+== exported to {} ==", dir.display());
+    for (k, photos) in by_photo.iter().enumerate() {
+        let folder = dir.join(format!("{prefix} {}", letters(k)));
+        std::fs::create_dir_all(&folder).expect("create folder");
+        for &p in photos {
+            let target = folder.join(files[p].file_name().unwrap());
+            if !target.exists() && std::fs::hard_link(&files[p], &target).is_err() {
+                std::fs::copy(&files[p], &target).expect("copy photo");
+            }
+        }
+        let names: Vec<String> = photos
+            .iter()
+            .map(|&p| files[p].file_stem().unwrap().to_string_lossy().into_owned())
+            .collect();
+        println!("  {prefix} {:<3} {:>2} photos: {}", letters(k), photos.len(), names.join(", "));
+    }
 }
 
 /// One face of one photo, labelled `<photo><letter>` (letters left to right).
@@ -257,5 +311,9 @@ fn main() {
             let members: Vec<&str> = g.iter().map(|&i| entries[i].label.as_str()).collect();
             println!("  [{}]", members.join(", "));
         }
+    }
+
+    if let (Some(dir), Some(t)) = (&args.export, args.thresholds.first()) {
+        export(dir, &args.prefix, &files, &entries, groups(n, &sim, *t));
     }
 }
