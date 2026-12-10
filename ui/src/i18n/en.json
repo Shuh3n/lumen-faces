@@ -267,7 +267,12 @@
       "saving": "Saving…",
       "unidentified_one": "Unidentified: {{count, number}} photo",
       "unidentified_other": "Unidentified: {{count, number}} photos",
-      "unidentifiedHelp": "People who appear in only a few photos, or whom Lumen could not tell apart. They get their own folder when you share."
+      "unidentifiedHelp": "People who appear in only a few photos, or whom Lumen could not tell apart. They get their own folder when you share.",
+      "added_one": "{{name}} was added with {{count, number}} photo.",
+      "added_other": "{{name}} was added with {{count, number}} photos.",
+      "addedHelp": "They are now on your list of people and get their own folder when you share.",
+      "loading": "Looking for other people in your photos…",
+      "loadError": "Lumen couldn't look for other people in your photos."
     }
   },
   "settings": {

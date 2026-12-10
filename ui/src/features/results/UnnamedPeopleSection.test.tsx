@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type Backend, installBackend, type UnnamedPersonDto } from "../../api";
-import { UnnamedPeopleSection, type UnnamedPeopleSectionProps } from "./UnnamedPeopleSection";
+import { NamedConfirmation, UnnamedPeopleSection, type UnnamedPeopleSectionProps } from "./UnnamedPeopleSection";
 
 const a: UnnamedPersonDto = { key: 11, letter: "A", photoCount: 12, faceCount: 14, representativeFaceId: 11 };
 const b: UnnamedPersonDto = { key: 40, letter: "B", photoCount: 1, faceCount: 3, representativeFaceId: 40 };
@@ -147,5 +147,70 @@ describe("UnnamedPeopleSection", () => {
   it("explains a failure in one sentence", () => {
     setup({ error: { code: "name_required", message: "Type a name for this person." } });
     expect(screen.getByRole("alert")).toHaveTextContent("Type a name for this person.");
+  });
+
+  it("closes the name form once the name was saved", async () => {
+    const props = { people: [a, b], unidentifiedPhotos: 0, disabled: false, error: null, onName: vi.fn(), onDismissError: () => {} };
+    const { rerender } = render(<UnnamedPeopleSection {...props} savingKey={null} />);
+    await userEvent.click(screen.getByRole("button", { name: "Give a name to Person A" }));
+    await userEvent.type(screen.getByRole("textbox"), "Ana");
+    rerender(<UnnamedPeopleSection {...props} savingKey={11} />);
+    rerender(<UnnamedPeopleSection {...props} savingKey={null} />);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("keeps the name form open, with what was typed, when saving failed", async () => {
+    const props = { people: [a], unidentifiedPhotos: 0, disabled: false, onName: vi.fn(), onDismissError: () => {} };
+    const { rerender } = render(<UnnamedPeopleSection {...props} savingKey={null} error={null} />);
+    await userEvent.click(screen.getByRole("button", { name: "Give a name to Person A" }));
+    await userEvent.type(screen.getByRole("textbox"), "Ana");
+    rerender(<UnnamedPeopleSection {...props} savingKey={11} error={null} />);
+    rerender(<UnnamedPeopleSection {...props} savingKey={null} error={{ code: "x", message: "No se pudo." }} />);
+    expect(screen.getByRole("textbox")).toHaveValue("Ana");
+  });
+
+  it("says it is looking while the list loads, even before anything is known", () => {
+    setup({ people: [], unidentifiedPhotos: 0, loading: true });
+    expect(screen.getByRole("status")).toHaveTextContent("Looking for other people in your photos…");
+  });
+
+  it("explains when the list could not be loaded and offers to try again", async () => {
+    const onRetryLoad = vi.fn();
+    setup({ people: [], unidentifiedPhotos: 0, loadFailed: true, onRetryLoad });
+    expect(screen.getByRole("alert")).toHaveTextContent("Lumen couldn't look for other people in your photos.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetryLoad).toHaveBeenCalledOnce();
+  });
+
+  it("tells that someone is naming a person starts, so an old confirmation can go", async () => {
+    const onStartNaming = vi.fn();
+    setup({ onStartNaming });
+    await userEvent.click(screen.getByRole("button", { name: "Give a name to Person A" }));
+    expect(onStartNaming).toHaveBeenCalledOnce();
+  });
+});
+
+describe("NamedConfirmation", () => {
+  it("keeps an empty polite live region ready, so the next message is announced", () => {
+    render(<NamedConfirmation confirmation={null} />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("confirms who was added and with how many photos", () => {
+    render(<NamedConfirmation confirmation={{ name: "Ana", photoCount: 14 }} />);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Ana was added with 14 photos.");
+    expect(status).toHaveTextContent("They are now on your list of people");
+  });
+
+  it("uses the singular for one photo", () => {
+    render(<NamedConfirmation confirmation={{ name: "Luis", photoCount: 1 }} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Luis was added with 1 photo.");
+  });
+
+  it("can take focus, so keyboard and screen reader users land on the message", () => {
+    render(<NamedConfirmation confirmation={{ name: "Ana", photoCount: 14 }} />);
+    screen.getByRole("status").focus();
+    expect(screen.getByRole("status")).toHaveFocus();
   });
 });

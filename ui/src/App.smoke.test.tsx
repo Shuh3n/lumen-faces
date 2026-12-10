@@ -66,6 +66,10 @@ describe("App with the mock backend", () => {
     await user.type(screen.getByRole("textbox", { name: "Name for Person A" }), "Lucas");
     await user.click(screen.getByRole("button", { name: "Save name" }));
 
+    // The person is told who was added, and focus lands on that message.
+    const added = await screen.findByText("Lucas was added with 14 photos.", {}, { timeout: 5000 });
+    expect(added.closest("[role=status]")).toHaveFocus();
+
     // The group is gone and the next one took its letter.
     await waitFor(() => expect(within(screen.getByRole("list", { name: "People without a name" })).getAllByRole("listitem")).toHaveLength(2), {
       timeout: 5000,

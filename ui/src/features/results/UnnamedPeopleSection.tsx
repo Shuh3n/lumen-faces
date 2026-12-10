@@ -1,11 +1,12 @@
 import { Check, HelpCircle, Tag, X } from "lucide-react";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type Ref, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { UnnamedPersonDto } from "../../api";
 import { ErrorBanner } from "../../components/error-banner";
 import { Thumb } from "../../components/thumb";
 import { Button } from "../../components/ui/button";
+import { Callout } from "../../components/ui/callout";
 import { Spinner } from "../../components/ui/spinner";
 import type { UserError } from "../../lib/errors";
 
@@ -21,6 +22,13 @@ export interface UnnamedPeopleSectionProps {
   error: UserError | null;
   onName: (key: number, name: string) => void;
   onDismissError: () => void;
+  /** The list is still being worked out (nothing to show yet). */
+  loading?: boolean;
+  /** The list could not be worked out. */
+  loadFailed?: boolean;
+  onRetryLoad?: () => void;
+  /** A name form was opened. */
+  onStartNaming?: () => void;
 }
 
 /**
@@ -35,12 +43,31 @@ export function UnnamedPeopleSection({
   error,
   onName,
   onDismissError,
+  loading = false,
+  loadFailed = false,
+  onRetryLoad,
+  onStartNaming,
 }: UnnamedPeopleSectionProps) {
   const { t } = useTranslation();
   // One name is typed at a time. It stays open (and typed) when saving fails.
   const [editing, setEditing] = useState<number | null>(null);
 
-  if (people.length === 0 && unidentifiedPhotos === 0) return null;
+  // A saved name closes its form; a failed save leaves it open with what was typed.
+  const wasSaving = useRef<number | null>(null);
+  useEffect(() => {
+    const finished = wasSaving.current;
+    wasSaving.current = savingKey;
+    if (finished !== null && savingKey === null && error === null) {
+      setEditing((open) => (open === finished ? null : open));
+    }
+  }, [savingKey, error]);
+  // The person being named may disappear (the list refreshed): never keep a form for nobody.
+  useEffect(() => {
+    setEditing((open) => (open !== null && !people.some((p) => p.key === open) ? null : open));
+  }, [people]);
+
+  const empty = people.length === 0 && unidentifiedPhotos === 0;
+  if (empty && !loading && !loadFailed) return null;
 
   return (
     <section aria-labelledby="unnamed-heading" className="space-y-4">
@@ -50,6 +77,21 @@ export function UnnamedPeopleSection({
         </h3>
         {people.length > 0 && <p>{t("results.unnamed.explain")}</p>}
       </div>
+
+      {loading && empty && (
+        <p className="flex items-center gap-2 font-semibold" role="status">
+          <Spinner className="size-5" />
+          {t("results.unnamed.loading")}
+        </p>
+      )}
+
+      {loadFailed && empty && (
+        <ErrorBanner
+          error={{ code: "unnamed_people", message: t("results.unnamed.loadError") }}
+          actionLabel={onRetryLoad ? t("common.retry") : undefined}
+          onAction={onRetryLoad}
+        />
+      )}
 
       {error && <ErrorBanner error={error} onDismiss={onDismissError} />}
 
@@ -84,7 +126,10 @@ export function UnnamedPeopleSection({
                   <Button
                     disabled={disabled}
                     aria-label={t("results.unnamed.giveNameTo", { label })}
-                    onClick={() => setEditing(person.key)}
+                    onClick={() => {
+                      setEditing(person.key);
+                      onStartNaming?.();
+                    }}
                   >
                     <Tag aria-hidden />
                     {t("results.unnamed.giveName")}
@@ -106,6 +151,31 @@ export function UnnamedPeopleSection({
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Says who was just added. The polite live region is always in the page (empty until there is a
+ * message) so screen readers announce the text when it appears; the page also moves focus here,
+ * because the form that was used is gone.
+ */
+export function NamedConfirmation({
+  confirmation,
+  ref,
+}: {
+  confirmation: { name: string; photoCount: number } | null;
+  ref?: Ref<HTMLDivElement>;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div ref={ref} role="status" tabIndex={-1} className="rounded-md outline-offset-2">
+      {confirmation && (
+        // The wrapper is the live region; a second one inside would be read twice.
+        <Callout tone="success" role={undefined} title={t("results.unnamed.added", { name: confirmation.name, count: confirmation.photoCount })}>
+          {t("results.unnamed.addedHelp")}
+        </Callout>
+      )}
+    </div>
   );
 }
 

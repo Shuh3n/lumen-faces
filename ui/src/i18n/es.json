@@ -267,7 +267,12 @@
       "saving": "Guardando…",
       "unidentified_one": "Sin identificar: {{count, number}} foto",
       "unidentified_other": "Sin identificar: {{count, number}} fotos",
-      "unidentifiedHelp": "Personas que salen en pocas fotos o que Lumen no pudo distinguir. Al compartir tienen su propia carpeta."
+      "unidentifiedHelp": "Personas que salen en pocas fotos o que Lumen no pudo distinguir. Al compartir tienen su propia carpeta.",
+      "added_one": "{{name}} se añadió con {{count, number}} foto.",
+      "added_other": "{{name}} se añadió con {{count, number}} fotos.",
+      "addedHelp": "Ya aparece en tu lista de personas y tendrá su propia carpeta al compartir.",
+      "loading": "Buscando a otras personas en tus fotos…",
+      "loadError": "Lumen no pudo buscar a otras personas en tus fotos."
     }
   },
   "settings": {
