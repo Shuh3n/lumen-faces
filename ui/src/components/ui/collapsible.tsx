@@ -7,9 +7,9 @@ import { cn } from "../../lib/utils";
 export const Collapsible = CollapsiblePrimitive.Root;
 
 /**
- * Opens and closes with a height-and-fade animation, both ways (Radix keeps it mounted until the
- * exit has played). The side gutter keeps focus rings from being clipped by the overflow that the
- * animation needs; `className` styles the inner box so no margin sits on the animated element.
+ * Opens and closes with a grid-rows (0fr to 1fr) and fade animation, both ways: Radix keeps it
+ * mounted until the exit has played. The side gutter keeps focus rings from being clipped by the
+ * overflow the animation needs; `className` styles the inner box.
  */
 export function CollapsibleContent({
   className,
@@ -17,8 +17,10 @@ export function CollapsibleContent({
   ...props
 }: ComponentProps<typeof CollapsiblePrimitive.Content>) {
   return (
-    <CollapsiblePrimitive.Content className="motion-collapsible -mx-2 px-2" {...props}>
-      <div className={className}>{children}</div>
+    <CollapsiblePrimitive.Content className="motion-collapsible" {...props}>
+      <div className="min-h-0 -mx-2 overflow-hidden px-2">
+        <div className={className}>{children}</div>
+      </div>
     </CollapsiblePrimitive.Content>
   );
 }
