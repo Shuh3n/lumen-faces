@@ -589,3 +589,34 @@ fn switching_models_drops_old_faces_and_requeues_their_photos_for_re_embedding()
         "switching to the active model changes nothing"
     );
 }
+
+#[test]
+fn pending_photos_are_counted_per_root() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project = Project::create(&dir.path().join("p.lumen")).expect("create");
+    let store = project.store();
+    let usb = store.add_root(Path::new("E:/camp"), "camp").expect("usb");
+    let pc = store.add_root(Path::new("C:/camp"), "pc").expect("pc");
+    for i in 0..3 {
+        store
+            .upsert_scanned_photo(usb, &format!("u{i}.jpg"), key(i))
+            .expect("upsert");
+    }
+    store
+        .upsert_scanned_photo(pc, "p.jpg", key(10))
+        .expect("upsert");
+    assert_eq!(
+        store.pending_by_root().expect("pending"),
+        vec![(usb, 3), (pc, 1)]
+    );
+    for photo in store.claim_next(None, 100).expect("claim") {
+        if photo.root_id == pc {
+            store
+                .complete(photo.id, vec![face(&SECRET, 90.0)], "m1")
+                .expect("complete");
+        } else {
+            store.release(photo.id).expect("release");
+        }
+    }
+    assert_eq!(store.pending_by_root().expect("pending"), vec![(usb, 3)]);
+}

@@ -875,6 +875,23 @@ impl SqliteStore {
         })
     }
 
+    /// Photos still waiting to be processed, per root (roots with none are left out).
+    /// After a finished run these are the photos whose folder was not reachable.
+    pub fn pending_by_root(&self) -> Result<Vec<(RootId, usize)>, StoreError> {
+        self.read(|conn| {
+            let mut stmt = conn
+                .prepare(q::PHOTOS_PENDING_BY_ROOT)
+                .map_err(db("count pending photos"))?;
+            stmt.query_map([], |r| {
+                let n: i64 = r.get(1)?;
+                Ok((RootId(r.get(0)?), usize::try_from(n).unwrap_or(0)))
+            })
+            .map_err(db("count pending photos"))?
+            .collect::<Result<_, _>>()
+            .map_err(db("read pending photos"))
+        })
+    }
+
     /// A photo by id.
     pub fn photo(&self, id: PhotoId) -> Result<Option<Photo>, StoreError> {
         self.read(|conn| {

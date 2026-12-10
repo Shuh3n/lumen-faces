@@ -53,6 +53,9 @@ pub(crate) const PHOTOS_MARK_MISSING_UNSEEN: &str =
 pub(crate) const PHOTOS_DONE_NOT_SEEN: &str = "SELECT COUNT(*) FROM photos
      WHERE root_id = ?1 AND status = 'done' AND content_key NOT IN (SELECT key FROM scan_seen)";
 
+pub(crate) const PHOTOS_PENDING_BY_ROOT: &str = "SELECT root_id, COUNT(*) FROM photos
+     WHERE status = 'pending' GROUP BY root_id ORDER BY root_id";
+
 // ---- roots
 pub(crate) const ROOT_INSERT: &str = "INSERT INTO library_roots(path, label) VALUES (?1, ?2)";
 pub(crate) const ROOTS_ALL: &str = "SELECT id, path, label FROM library_roots ORDER BY id";
