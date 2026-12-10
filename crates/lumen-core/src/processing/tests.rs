@@ -421,7 +421,10 @@ fn a_hung_engine_times_out_the_photo_halts_cleanly_and_a_new_run_finishes() {
     assert_eq!(hung.last_error.as_deref(), Some("timed out"));
     assert_eq!(counts.processing, 0, "claimed photos were handed back");
     assert_eq!(counts.failed, 0);
-    assert!(counts.pending >= 1 && counts.done >= 1);
+    // Parallel decoding may hand the engine p001 before p000, so how many finished before the
+    // hang is not fixed; what must hold is that nothing is lost: every photo is done or pending.
+    assert!(counts.pending >= 1, "the hung photo is back to pending");
+    assert_eq!(counts.done + counts.pending, 6);
     assert!(sink.any(|e| matches!(
         e,
         ProgressEvent::WatchdogFired { photo, .. } if *photo == ids[1]
@@ -454,9 +457,9 @@ fn a_slow_call_that_returns_in_the_grace_period_fails_only_its_photo() {
             )
             .expect("run")
         });
-        wait_until("first timeout", || {
-            sink.any(|e| matches!(e, ProgressEvent::PhotoDone { .. }))
-        });
+        // Decoding is parallel, so the hung photo is not necessarily the second one: wait for
+        // the call itself to start, not for another photo to finish.
+        wait_until("the hung call to start", || gate.entered() >= 1);
         // Past the first timeout (150 ms), inside the grace period (300 ms).
         thread::sleep(Duration::from_millis(220));
         gate.open();

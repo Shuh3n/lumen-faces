@@ -825,6 +825,7 @@ pub struct FakeEngine {
 pub struct Gate {
     open: Mutex<bool>,
     cond: Condvar,
+    entered: std::sync::atomic::AtomicUsize,
 }
 
 impl Gate {
@@ -839,8 +840,16 @@ impl Gate {
         self.cond.notify_all();
     }
 
+    /// How many threads have reached [`Gate::wait`] so far (lets a test know a scripted call
+    /// really started, instead of guessing from timing).
+    pub fn entered(&self) -> usize {
+        self.entered.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Blocks until the gate is open.
     pub fn wait(&self) {
+        self.entered
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut open = self.open.lock().expect("gate poisoned");
         while !*open {
             open = self.cond.wait(open).expect("gate poisoned");
