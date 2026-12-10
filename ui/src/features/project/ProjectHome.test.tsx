@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ProjectSummary } from "../../api";
+import { type Backend, installBackend, type ProjectSummary } from "../../api";
 import { initialJobState, useJobStore } from "../../state/job-store";
 import { ProjectHome } from "./ProjectHome";
 
@@ -15,6 +15,7 @@ const summary: ProjectSummary = {
   decisions: { auto: 0, review: 0, unknown: 0, manual: 0, rejected: 0 },
   activeModel: null,
   roots: [],
+  recovery: null,
 };
 
 function renderHome(value: ProjectSummary = summary) {
@@ -67,5 +68,24 @@ describe("ProjectHome hand-off", () => {
     });
     expect(screen.queryByText("To do")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Results.*To check/ })).toBeInTheDocument();
+  });
+
+  it("tells the person when Lumen repaired the project, until they dismiss it", async () => {
+    const dismissRecoveryNotice = vi.fn().mockResolvedValue(null);
+    installBackend({
+      api: { dismissRecoveryNotice, projectSummary: vi.fn().mockResolvedValue(null), lastExport: vi.fn().mockResolvedValue(null) },
+    } as unknown as Backend);
+    renderHome({ ...summary, recovery: { restoredAt: 1_772_625_600 } });
+    expect(screen.getByText("Lumen repaired your project")).toBeInTheDocument();
+    expect(screen.getByText(/Whatever you did most recently may be missing/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Got it" }));
+    expect(dismissRecoveryNotice).toHaveBeenCalledOnce();
+    installBackend(null);
+  });
+
+  it("shows nothing about repairs for a healthy project", () => {
+    renderHome();
+    expect(screen.queryByText("Lumen repaired your project")).not.toBeInTheDocument();
   });
 });

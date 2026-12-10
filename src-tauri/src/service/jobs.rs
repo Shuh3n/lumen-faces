@@ -3,16 +3,21 @@
 //! job slot is free.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lumen_core::enrollment::{
     EnrollmentStore, FolderImage, ImageFeedback, ImageOutcome, enroll_folder_person,
 };
-use lumen_core::ports::FaceEngine;
-use lumen_core::processing::{RunConfig, RunControl, Runner};
+use lumen_core::ids::RootId;
+use lumen_core::ports::{
+    FaceEngine, ProgressEvent, ProgressSink, ProjectStore, StatusCounts, StoreError,
+};
+use lumen_core::processing::{RunConfig, RunControl, RunState, Runner};
 use lumen_engine::FastPhotoDecoder;
 use lumen_ingest::enrollment_folder::{EnrollmentLayout, list_images};
 use lumen_ingest::scan::{ScanError, ScanSummary, hash_file, scan_root_observed};
@@ -22,12 +27,12 @@ use super::Inner;
 use super::engine::BuiltEngine;
 use super::error::AppError;
 use super::events::{
-    AppEvent, EngineReady, EnrollFinished, EnrollOutcome, EnrollProgress, EnrolledPerson,
-    EventSink, ExportState, JobError, PhotoFeedback, PhotoResult, ProcessFinished, ProcessState,
-    ScanFinished,
+    AppEvent, BackupWarning, EngineFallback, EngineReady, EnrollFinished, EnrollOutcome,
+    EnrollProgress, EnrolledPerson, EventSink, ExportState, JobError, PhotoFeedback, PhotoResult,
+    ProcessFinished, ProcessState, RootUnavailable, ScanFinished, WaitingRoot,
 };
 use super::progress::{ProcessSink, ScanSink};
-use super::types::{EngineInfo, EngineOptions, JobKind, RunStateDto};
+use super::types::{EngineInfo, EngineOptions, EnginePreference, JobKind, RunStateDto};
 
 /// The events that end a job that could not do its work.
 pub(super) fn failure(kind: JobKind, error: AppError) -> Vec<AppEvent> {
@@ -39,7 +44,7 @@ pub(super) fn failure(kind: JobKind, error: AppError) -> Vec<AppEvent> {
         JobKind::Export => events.push(AppEvent::ExportState(ExportState {
             state: RunStateDto::Idle,
         })),
-        JobKind::Scan | JobKind::Enroll | JobKind::Match => {}
+        JobKind::Scan | JobKind::Enroll | JobKind::Match | JobKind::Privacy => {}
     }
     events
 }
@@ -80,6 +85,8 @@ pub(super) fn scan(inner: &Arc<Inner>, project: Arc<Project>) -> Vec<AppEvent> {
         files: total.files,
         unreadable: total.unreadable,
         unavailable_roots: unavailable,
+        duplicates: total.duplicates,
+        stale: total.stale,
     })]
 }
 
@@ -232,11 +239,18 @@ fn load_engine(inner: &Arc<Inner>, store: &SqliteStore) -> Result<Box<dyn FaceEn
 
 // ----------------------------------------------------------------- process
 
-/// Takes a database snapshot every `interval` until `done` is dropped.
-fn backup_loop(store: &SqliteStore, done: &mpsc::Receiver<()>, interval: Duration) {
+/// Takes a database snapshot every `interval` until `done` is dropped. A failed snapshot never
+/// stops the work: the person hears about it once, and the next try may work (space was freed).
+fn backup_loop(inner: &Inner, project: &Project, done: &mpsc::Receiver<()>, interval: Duration) {
+    let mut warned = false;
     while let Err(RecvTimeoutError::Timeout) = done.recv_timeout(interval) {
-        if let Err(e) = store.backup_now() {
+        if let Err(e) = project.store().backup_now_with(&*inner.deps.disk) {
             eprintln!("lumen: periodic backup failed: {e}");
+            if !warned {
+                warned = true;
+                let code = AppError::from(e).code;
+                inner.emit(AppEvent::BackupWarning(BackupWarning { code }));
+            }
         }
     }
 }
@@ -261,32 +275,118 @@ pub(super) fn process(
     control: &RunControl,
     options: EngineOptions,
 ) -> Vec<AppEvent> {
-    match process_all(inner, project.store(), control, options) {
+    match process_all(inner, &project, control, options) {
         Ok(events) => events,
         Err(error) => failure(JobKind::Process, error),
     }
 }
 
+/// How a run ended, as the job thread hears it.
+enum RunSignal {
+    /// The engine call is wedged and cannot be cancelled: the run must be abandoned.
+    Stuck,
+    Done(Result<StatusCounts, StoreError>),
+}
+
+/// The folders found unreachable, shared by every attempt of one job.
+#[derive(Default)]
+struct Unreachable(Mutex<Vec<RootId>>);
+
+impl Unreachable {
+    /// True the first time a folder is reported.
+    fn first_time(&self, root: RootId) -> bool {
+        let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if seen.contains(&root) {
+            return false;
+        }
+        seen.push(root);
+        true
+    }
+}
+
+/// What one attempt (one `Runner::run`) reports to. An attempt that was given up on keeps
+/// running until its stuck call returns, if it ever does: its late events are dropped.
+struct AttemptSink {
+    generation: usize,
+    live: Arc<AtomicUsize>,
+    progress: Arc<ProcessSink>,
+    out: Arc<dyn EventSink>,
+    roots: Arc<HashMap<RootId, (PathBuf, String)>>,
+    unreachable: Arc<Unreachable>,
+    signals: Mutex<mpsc::Sender<RunSignal>>,
+}
+
+impl ProgressSink for AttemptSink {
+    fn emit(&self, event: ProgressEvent) {
+        if self.live.load(Ordering::SeqCst) != self.generation {
+            return;
+        }
+        match event {
+            ProgressEvent::RootUnavailable { root } => {
+                if self.unreachable.first_time(root)
+                    && let Some((path, label)) = self.roots.get(&root)
+                {
+                    self.out.emit(AppEvent::RootUnavailable(RootUnavailable {
+                        root_id: root.0,
+                        path: path.display().to_string(),
+                        label: label.clone(),
+                    }));
+                }
+            }
+            ProgressEvent::WatchdogFired {
+                engine_stuck: true, ..
+            } => {
+                let signals = self.signals.lock().unwrap_or_else(PoisonError::into_inner);
+                let _ = signals.send(RunSignal::Stuck);
+            }
+            other => self.progress.emit(other),
+        }
+    }
+}
+
+/// How long a given-up run gets to hand its photos back before the next one starts.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Waits (briefly) until no photo is claimed any more, so the next run does not take back, by
+/// its recovery step, a photo the abandoned run is still writing.
+fn wait_until_settled(store: &SqliteStore) {
+    let deadline = Instant::now() + SETTLE_TIMEOUT;
+    while Instant::now() < deadline {
+        match store.counts() {
+            Ok(counts) if counts.processing == 0 => return,
+            Ok(_) => thread::sleep(Duration::from_millis(5)),
+            Err(_) => return,
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines)]
 fn process_all(
     inner: &Arc<Inner>,
-    store: &SqliteStore,
+    project: &Arc<Project>,
     control: &RunControl,
     options: EngineOptions,
 ) -> Result<Vec<AppEvent>, AppError> {
-    let paths: HashMap<_, _> = store.roots()?.into_iter().map(|r| (r.id, r.path)).collect();
-    let decoder = FastPhotoDecoder::new(move |id| paths.get(&id).cloned());
+    let store = project.store();
+    let roots: Arc<HashMap<RootId, (PathBuf, String)>> = Arc::new(
+        store
+            .roots()?
+            .into_iter()
+            .map(|r| (r.id, (r.path, r.label)))
+            .collect(),
+    );
+    let paths: HashMap<RootId, PathBuf> = roots
+        .iter()
+        .map(|(id, (path, _))| (*id, path.clone()))
+        .collect();
+    let decoder = Arc::new(FastPhotoDecoder::new(move |id| paths.get(&id).cloned()));
 
     let BuiltEngine {
         mut engine,
         target,
         fallback_reason,
     } = inner.deps.engines.build(&options)?;
-    if store
-        .active_model()?
-        .is_some_and(|active| active != engine.model_id())
-    {
-        return Err(AppError::model_mismatch());
-    }
+    check_model(store, &*engine)?;
     inner.mark_engine_ready(EngineInfo {
         target: target.clone(),
         fallback_reason: fallback_reason.clone(),
@@ -304,37 +404,155 @@ fn process_all(
         decode_threads: threads,
         channel_capacity: threads.max(8),
         claim_batch: threads.max(4),
-        ..RunConfig::default()
+        photo_timeout: inner.deps.settings.photo_timeout,
     };
     let tracking: Arc<dyn EventSink> = Arc::new(EngineTrackingSink {
         inner: Arc::clone(inner),
     });
-    let sink = ProcessSink::new(tracking, inner.deps.settings.progress_interval);
+    let progress = Arc::new(ProcessSink::new(
+        Arc::clone(&tracking),
+        inner.deps.settings.progress_interval,
+    ));
+    let unreachable = Arc::new(Unreachable::default());
+    let live = Arc::new(AtomicUsize::new(0));
     let awake = inner.deps.keep_awake.hold();
-    let result = thread::scope(|scope| {
-        let (done_tx, done_rx) = mpsc::channel::<()>();
+
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let backups = {
+        let (inner, project) = (Arc::clone(inner), Arc::clone(project));
         let interval = inner.deps.settings.backup_interval;
-        scope.spawn(move || backup_loop(store, &done_rx, interval));
-        let result = Runner::run(store, &decoder, &mut *engine, &sink, control, &config);
-        drop(done_tx);
-        result
-    });
+        thread::Builder::new()
+            .name("lumen-backups".to_owned())
+            .spawn(move || backup_loop(&inner, &project, &done_rx, interval))
+            .ok()
+    };
+
+    let mut generation = 0;
+    let result = loop {
+        let (signals_tx, signals_rx) = mpsc::channel();
+        let sink = Arc::new(AttemptSink {
+            generation,
+            live: Arc::clone(&live),
+            progress: Arc::clone(&progress),
+            out: Arc::clone(&tracking),
+            roots: Arc::clone(&roots),
+            unreachable: Arc::clone(&unreachable),
+            signals: Mutex::new(signals_tx.clone()),
+        });
+        // A dedicated thread: when the engine is wedged, `Runner::run` cannot return, and the
+        // job must be able to walk away from it.
+        let run = {
+            let (project, decoder, control) =
+                (Arc::clone(project), Arc::clone(&decoder), control.clone());
+            thread::Builder::new()
+                .name("lumen-runner".to_owned())
+                .spawn(move || {
+                    let outcome = Runner::run(
+                        project.store(),
+                        &*decoder,
+                        &mut *engine,
+                        &*sink,
+                        &control,
+                        &config,
+                    );
+                    let _ = signals_tx.send(RunSignal::Done(outcome));
+                })
+        };
+        if run.is_err() {
+            break Err(AppError::internal());
+        }
+        match signals_rx.recv() {
+            Ok(RunSignal::Done(outcome)) => break outcome.map_err(AppError::from),
+            // The run thread died without a word (it panicked).
+            Err(_) => break Err(AppError::internal()),
+            Ok(RunSignal::Stuck) => {
+                // Walk away from the wedged run; its thread ends if its call ever returns.
+                generation += 1;
+                live.store(generation, Ordering::SeqCst);
+                tracking.emit(AppEvent::EngineFallback(EngineFallback {
+                    reason: "stuck".to_owned(),
+                }));
+                wait_until_settled(store);
+                if control.state() == RunState::Stopping {
+                    break store.counts().map_err(AppError::from);
+                }
+                let cpu = EngineOptions {
+                    ep: Some(EnginePreference::Cpu),
+                    ..options
+                };
+                match inner.deps.engines.build(&cpu) {
+                    Ok(built) => {
+                        if let Err(e) = check_model(store, &*built.engine) {
+                            break Err(e);
+                        }
+                        engine = built.engine;
+                    }
+                    Err(e) => break Err(e),
+                }
+            }
+        }
+    };
+    drop(done_tx);
+    if let Some(backups) = backups {
+        let _ = backups.join();
+    }
     drop(awake);
     let counts = result?;
-    if let Err(e) = store.backup_now() {
+    if let Err(e) = store.backup_now_with(&*inner.deps.disk) {
         eprintln!("lumen: final backup failed: {e}");
     }
-    let stopped_early =
-        control.state() == lumen_core::processing::RunState::Stopping && counts.pending > 0;
+    let stopped_early = control.state() == RunState::Stopping && counts.pending > 0;
     Ok(vec![
         AppEvent::ProcessFinished(ProcessFinished {
             counts: counts.into(),
             stopped_early,
+            waiting: waiting_roots(store, &unreachable, &roots, stopped_early),
         }),
         AppEvent::ProcessState(ProcessState {
             state: RunStateDto::Idle,
         }),
     ])
+}
+
+/// The project's recognition model must be the engine's.
+fn check_model(store: &SqliteStore, engine: &dyn FaceEngine) -> Result<(), AppError> {
+    if store
+        .active_model()?
+        .is_some_and(|active| active != engine.model_id())
+    {
+        return Err(AppError::model_mismatch());
+    }
+    Ok(())
+}
+
+/// The unreachable folders that still hold photos to look at.
+fn waiting_roots(
+    store: &SqliteStore,
+    unreachable: &Unreachable,
+    roots: &HashMap<RootId, (PathBuf, String)>,
+    stopped_early: bool,
+) -> Vec<WaitingRoot> {
+    // Photos left over because the person stopped are not waiting for a drive.
+    if stopped_early {
+        return Vec::new();
+    }
+    let reported = unreachable.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let pending = store.pending_by_root().unwrap_or_default();
+    let mut waiting: Vec<WaitingRoot> = pending
+        .into_iter()
+        .filter(|(root, _)| reported.contains(root))
+        .filter_map(|(root, photos)| {
+            let (path, label) = roots.get(&root)?;
+            Some(WaitingRoot {
+                root_id: root.0,
+                label: label.clone(),
+                path: path.display().to_string(),
+                photos,
+            })
+        })
+        .collect();
+    waiting.sort_by_key(|w| w.root_id);
+    waiting
 }
 
 #[cfg(test)]

@@ -248,3 +248,78 @@ describe("ProgressAnnouncer", () => {
     expect(screen.getAllByRole("status").some((el) => el.textContent === "40% of the photos checked")).toBe(true);
   });
 });
+
+describe("PhotosStepView hardening notices", () => {
+  const usb = { id: 2, path: "E:\\USB", label: "USB drive", available: false };
+  const afterRun = (photos: number) => ({
+    counts: { ...counts, pending: photos, done: 3000 - photos },
+    roots: [{ id: 1, path: "D:\\Camp", label: "Camp", available: true }, usb],
+    processResult: {
+      counts: { ...counts, pending: photos, done: 3000 - photos },
+      stoppedEarly: false,
+      waiting: [{ rootId: 2, label: "USB drive", path: "E:\\USB", photos }],
+    },
+  });
+
+  it("says how many photos wait for which drive, calmly, and lets the person choose where it is now", async () => {
+    const handlers = setup(afterRun(40));
+    const notice = screen.getByText("40 photos are waiting for you to connect “USB drive”.").closest('[role="status"]');
+    expect(notice).not.toBeNull();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(notice as HTMLElement).getByText(/Your photos are safe/)).toBeInTheDocument();
+
+    await userEvent.click(within(notice as HTMLElement).getByRole("button", { name: "Choose where it is now" }));
+    expect(handlers.onRemapRoot).toHaveBeenCalledWith(2);
+    await userEvent.click(within(notice as HTMLElement).getByRole("button", { name: "Look again" }));
+    expect(handlers.onRescan).toHaveBeenCalledOnce();
+  });
+
+  it("uses the singular for one photo", () => {
+    setup(afterRun(1));
+    expect(screen.getByText("1 photo is waiting for you to connect “USB drive”.")).toBeInTheDocument();
+  });
+
+  it("stops talking about the drive once it is connected again", () => {
+    const state = afterRun(40);
+    setup({ ...state, roots: state.roots.map((root) => ({ ...root, available: true })) });
+    expect(screen.queryByText(/waiting for you to connect/)).not.toBeInTheDocument();
+  });
+
+  it("tells, during the run, that photos on a missing drive are skipped for now", () => {
+    setup({ ...running, unreachable: [{ rootId: 2, path: "E:\\USB", label: "USB drive" }] });
+    expect(screen.getByText(/not connected: USB drive/).closest('[role="status"]')).not.toBeNull();
+  });
+
+  it("warns once, without alarm, that the safety copy could not be saved for lack of space", () => {
+    setup({ ...running, backupWarning: { code: "no_space" } });
+    const notice = screen.getByText(/isn't enough free space to save a safety copy/).closest('[role="status"]');
+    expect(notice).not.toBeNull();
+    expect(screen.getByText(/Your work is still being saved/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("explains repeated photos and photos that left their folder inside the problem disclosure", async () => {
+    setup({
+      counts: { ...counts, pending: 0, done: 3000 },
+      scanResult: {
+        inserted: 0, unchanged: 3000, moved: 0, reappeared: 0, missing: 0, files: 3000, unreadable: 0,
+        unavailableRoots: [], duplicates: 4, stale: 1,
+      },
+    });
+    expect(screen.getByText("Good to know")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(screen.getByText("4 photos are repeated and counted only once")).toBeInTheDocument();
+    expect(screen.getByText("1 photo is no longer in its folder")).toBeInTheDocument();
+  });
+
+  it("does not call repeated photos a problem when nothing else went wrong", () => {
+    setup({
+      counts: { ...counts, pending: 0, done: 3000 },
+      scanResult: {
+        inserted: 0, unchanged: 3000, moved: 0, reappeared: 0, missing: 0, files: 3000, unreadable: 0,
+        unavailableRoots: [], duplicates: 2, stale: 0,
+      },
+    });
+    expect(screen.queryByText(/could not be used/)).not.toBeInTheDocument();
+  });
+});

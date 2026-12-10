@@ -172,7 +172,7 @@
       "gpu": "Using your graphics card",
       "cpu": "Using the processor"
     },
-    "fallback": "Your graphics card had a problem, so Lumen switched to the processor. It may be a little slower, but everything is still being saved.",
+    "fallback": "Your graphics card had a problem or stopped responding, so Lumen switched to the processor. It may be a little slower, but everything is still being saved.",
     "pause": "Pause",
     "resume": "Resume",
     "stop": "Stop searching",
@@ -199,10 +199,27 @@
       "missing_one": "{{count}} photo can't be found anymore",
       "missing_other": "{{count}} photos can't be found anymore",
       "missingWhy": "The file was moved or deleted, or its drive is not plugged in. Plug it in and press Look again.",
-      "lookAgain": "Look again"
+      "lookAgain": "Look again",
+      "notesTitle": "Good to know",
+      "duplicates_one": "{{count}} photo is repeated and counted only once",
+      "duplicates_other": "{{count}} photos are repeated and counted only once",
+      "duplicatesWhy": "Lumen found the same picture in more than one place. It checks it only once.",
+      "stale_one": "{{count}} photo is no longer in its folder",
+      "stale_other": "{{count}} photos are no longer in their folders",
+      "staleWhy": "They were already checked, so the people in them still count. To share them, put the files back in their folder."
     },
     "problemsSoFar_one": "{{count}} photo could not be read so far",
-    "problemsSoFar_other": "{{count}} photos could not be read so far"
+    "problemsSoFar_other": "{{count}} photos could not be read so far",
+    "waiting": {
+      "title_one": "{{count, number}} photo is waiting for you to connect “{{name}}”.",
+      "title_other": "{{count, number}} photos are waiting for you to connect “{{name}}”.",
+      "help": "Your photos are safe. Plug the drive back in and press Look again, or choose where the folder is now."
+    },
+    "unreachable": "Some photos are on a drive that is not connected: {{names}}. Lumen skips them for now and carries on with the rest.",
+    "backupWarning": {
+      "noSpace": "There isn't enough free space to save a safety copy of your project. Your work is still being saved. Free some space soon.",
+      "other": "Lumen couldn't save a safety copy just now. Your work is still being saved."
+    }
   },
   "eta": {
     "calculating": "Calculating the time left…",
@@ -252,6 +269,21 @@
     "languages": {
       "es": "Español",
       "en": "English"
+    },
+    "privacy": {
+      "title": "Privacy",
+      "explain": "Face data is what Lumen uses to recognize people. It stays on this computer. You can delete it whenever you want, for example when the event is over.",
+      "open": "Delete the face data…"
+    },
+    "help": {
+      "title": "Help",
+      "explain": "If something goes wrong, you can save a report and send it to the person who is helping you. It has no photos, no names and no faces.",
+      "save": "Save a report to ask for help",
+      "saving": "Saving…",
+      "saved": "Report saved. You can send that file to the person who is helping you.",
+      "failed": "The report could not be saved. Try saving it in another folder.",
+      "pickTitle": "Save the report",
+      "fileName": "lumen-report.zip"
     }
   },
   "job": {
@@ -259,7 +291,8 @@
     "enroll": "reading the people",
     "process": "finding people",
     "match": "sorting the faces",
-    "export": "preparing the photos to share"
+    "export": "preparing the photos to share",
+    "privacy": "deleting data"
   },
   "boot": {
     "loading": "Opening Lumen…"
@@ -333,7 +366,19 @@
     "undo": "Undo",
     "undone": "Photo put back.",
     "removeFailed": "That change could not be saved. Please try again.",
-    "exportOne": "Export only {{name}}"
+    "exportOne": "Export only {{name}}",
+    "remove": {
+      "open": "Remove {{name}} from the project",
+      "title": "Remove {{name}}?",
+      "deleted": "Lumen will forget {{name}}: their name, their reference photos and what Lumen decided about them.",
+      "kept": "Your photos and the folders you already shared stay as they are.",
+      "irreversible": "This cannot be undone.",
+      "confirm": "Yes, remove",
+      "cancel": "No, keep",
+      "working": "Removing…",
+      "done": "{{name}} was removed from the project.",
+      "failed": "{{name}} could not be removed. Please try again."
+    }
   },
   "calibration": {
     "title": "Lumen can adjust itself with your answers",
@@ -489,6 +534,37 @@
         "other": "Try again; if it keeps happening, pick another folder."
       },
       "retry": "Try again with the ones that failed"
+    }
+  },
+  "recovery": {
+    "title": "Lumen repaired your project",
+    "body": "Lumen repaired the project with the safety copy from {{date}}. Whatever you did most recently may be missing.",
+    "bodyNoDate": "Lumen repaired the project with a safety copy. Whatever you did most recently may be missing.",
+    "dismiss": "Got it"
+  },
+  "privacy": {
+    "purge": {
+      "title": "Delete the face data?",
+      "intro": "Lumen will forget what it learned to recognize people in this project.",
+      "deletedTitle": "What will be deleted",
+      "deleted1": "The face data Lumen used to recognize people in your photos.",
+      "deleted2": "The reference photos you gave for each person.",
+      "deleted3": "Your answers when you checked faces.",
+      "deleted4": "The older safety copies of the project, which hold the same data.",
+      "keptTitle": "What stays",
+      "kept1": "Your photos.",
+      "kept2": "The folders you already shared.",
+      "kept3": "The names of the people.",
+      "consequence": "After this, the project can't recognize anyone. To sort photos by person again, you would need to start a new project.",
+      "irreversible": "This cannot be undone.",
+      "checkbox": "I understand that this cannot be undone.",
+      "mustTick": "Tick the box to continue.",
+      "confirm": "Delete the face data",
+      "cancel": "No, keep everything",
+      "working": "Deleting…",
+      "doneTitle": "The face data was deleted",
+      "doneBody": "Lumen forgot {{faces, number}} faces and {{photos, number}} reference photos. Your photos, your shared folders and the names of the people were not touched.",
+      "close": "Close"
     }
   }
 }

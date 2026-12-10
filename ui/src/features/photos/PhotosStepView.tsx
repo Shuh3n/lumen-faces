@@ -2,11 +2,13 @@ import { ArrowRight, CheckCircle2, FolderPlus, ScanSearch, Users } from "lucide-
 import { useTranslation } from "react-i18next";
 
 import type {
+  BackupWarning,
   JobKind,
   PhotoCounts,
   ProcessFinished,
   ProcessProgress,
   RootInfo,
+  RootUnavailable,
   RunStateDto,
   ScanFinished,
   ScanProgress,
@@ -20,6 +22,7 @@ import type { UserError } from "../../lib/errors";
 import { ProblemPhotos } from "./ProblemPhotos";
 import { ProcessingPanel } from "./ProcessingPanel";
 import { RootList } from "./RootList";
+import { WaitingNotice } from "./WaitingNotice";
 
 export interface PhotosStepViewProps {
   roots: RootInfo[];
@@ -36,6 +39,10 @@ export interface PhotosStepViewProps {
   progress: ProcessProgress | null;
   engine: "gpu" | "cpu" | null;
   fellBack: boolean;
+  /** Folders that could not be reached during the current run. */
+  unreachable?: RootUnavailable[];
+  /** The safety copy could not be saved during the current run. */
+  backupWarning?: BackupWarning | null;
   processResult: ProcessFinished | null;
   error: UserError | null;
   /** Opens step 1, for when nobody has been added yet. */
@@ -62,6 +69,10 @@ export function PhotosStepView(props: PhotosStepViewProps) {
   const handled = counts.total - waiting;
   const allChecked = counts.total > 0 && waiting === 0;
   const locked = props.busy || running || props.isScanning;
+  // Photos that wait for a drive, as long as that drive is still missing.
+  const waitingRoots = (props.processResult?.waiting ?? []).filter((w) =>
+    props.roots.some((root) => root.id === w.rootId && !root.available),
+  );
 
   return (
     <div className="space-y-6">
@@ -87,6 +98,8 @@ export function PhotosStepView(props: PhotosStepViewProps) {
           progress={props.progress}
           engine={props.engine}
           fellBack={props.fellBack}
+          unreachable={props.unreachable}
+          backupWarning={props.backupWarning}
           onPause={props.onPause}
           onResume={props.onResume}
           onStop={props.onStop}
@@ -96,6 +109,13 @@ export function PhotosStepView(props: PhotosStepViewProps) {
           {props.isScanning && <ScanProgressView scan={props.scan} />}
 
           <RootList roots={props.roots} disabled={locked} onRemap={props.onRemapRoot} />
+
+          <WaitingNotice
+            waiting={waitingRoots}
+            disabled={locked}
+            onRemap={props.onRemapRoot}
+            onLookAgain={props.onRescan}
+          />
 
           {props.scanResult && !props.isScanning && <ScanSummary result={props.scanResult} />}
 
@@ -138,7 +158,12 @@ export function PhotosStepView(props: PhotosStepViewProps) {
             {props.busy && <BusyNote job={props.busyJob} />}
           </div>
 
-          <ProblemPhotos counts={counts} onRescan={props.onRescan} disabled={locked} />
+          <ProblemPhotos
+            counts={counts}
+            notes={props.scanResult ? { duplicates: props.scanResult.duplicates, stale: props.scanResult.stale } : undefined}
+            onRescan={props.onRescan}
+            disabled={locked}
+          />
 
           {allChecked && !props.isScanning && (
             <Button size="lg" variant="primary" onClick={props.onNext} className="w-full sm:w-auto">

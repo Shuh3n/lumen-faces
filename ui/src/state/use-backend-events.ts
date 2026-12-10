@@ -43,6 +43,8 @@ export function useBackendEvents(): void {
       }),
       events.engineReady.listen((e) => forward({ type: "engine-ready", payload: e.payload })),
       events.engineFallback.listen((e) => forward({ type: "engine-fallback", payload: e.payload })),
+      events.rootUnavailable.listen((e) => forward({ type: "root-unavailable", payload: e.payload })),
+      events.backupWarning.listen((e) => forward({ type: "backup-warning", payload: e.payload })),
       events.jobError.listen((e) => forward({ type: "job-error", payload: e.payload }, true)),
     ];
 

@@ -46,8 +46,6 @@ impl From<FaceDecision> for UserDecision {
 struct Pictures<'a> {
     store: &'a SqliteStore,
     known: HashMap<PersonId, Option<FaceId>>,
-    /// Every face seen, with its photo, so thumbnails can be found later.
-    seen: Vec<(i64, i64)>,
 }
 
 impl<'a> Pictures<'a> {
@@ -55,7 +53,6 @@ impl<'a> Pictures<'a> {
         Self {
             store,
             known: HashMap::new(),
-            seen: Vec::new(),
         }
     }
 
@@ -70,10 +67,7 @@ impl<'a> Pictures<'a> {
             None => None,
             Some(last) => {
                 let page = self.store.person_gallery(person, last, 1)?;
-                page.items.first().map(|item| {
-                    self.seen.push((item.face_id.0, item.photo_id.0));
-                    item.face_id
-                })
+                page.items.first().map(|item| item.face_id)
             }
         };
         self.known.insert(person, face);
@@ -81,7 +75,6 @@ impl<'a> Pictures<'a> {
     }
 
     fn item(&mut self, item: ReviewItem) -> Result<ReviewItemDto, AppError> {
-        self.seen.push((item.face_id.0, item.photo_id.0));
         let mut candidates = Vec::with_capacity(item.candidates.len());
         for candidate in item.candidates {
             candidates.push(CandidateDto {
@@ -116,7 +109,6 @@ impl AppService {
         for item in page.items {
             items.push(pictures.item(item)?);
         }
-        self.remember_faces(pictures.seen);
         Ok(ReviewPageDto {
             items,
             total: page.total,
@@ -159,7 +151,6 @@ impl AppService {
                 representative_face_id: face.map(|f| f.0),
             });
         }
-        self.remember_faces(pictures.seen);
         Ok(people)
     }
 
@@ -174,12 +165,6 @@ impl AppService {
         let page = project
             .store()
             .person_gallery(PersonId(person), offset, limit.min(MAX_PAGE))?;
-        self.remember_faces(
-            page.items
-                .iter()
-                .map(|i| (i.face_id.0, i.photo_id.0))
-                .collect(),
-        );
         Ok(GalleryPageDto {
             total: page.total,
             items: page

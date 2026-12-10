@@ -21,6 +21,7 @@ use super::events::{
 use super::*;
 
 mod export;
+mod hardening;
 mod review;
 
 // ------------------------------------------------------------------ helpers
@@ -126,6 +127,35 @@ struct TestEngines {
     panic: bool,
     model_id_override: Mutex<Option<String>>,
     built: AtomicUsize,
+    /// The first engine built blocks in its first photo until this gate opens (a wedged
+    /// native call). Later engines work.
+    hang_first: Mutex<Option<Arc<lumen_core::testing::Gate>>>,
+}
+
+/// Blocks in the first photo it sees, like a native call that never returns.
+struct HangingEngine(DeterministicEngine, Option<Arc<lumen_core::testing::Gate>>);
+
+impl FaceEngine for HangingEngine {
+    fn analyze(&mut self, image: &DecodedImage) -> Result<Vec<AnalyzedFace>, EngineError> {
+        if let Some(gate) = self.1.take() {
+            gate.wait();
+        }
+        self.0.analyze(image)
+    }
+
+    fn model_id(&self) -> &str {
+        self.0.model_id()
+    }
+}
+
+/// Free space on demand: unlimited until a test sets a number.
+#[derive(Default)]
+struct TestDisk(Mutex<Option<u64>>);
+
+impl lumen_core::disk::DiskSpace for TestDisk {
+    fn available_bytes(&self, _dir: &Path) -> std::io::Result<u64> {
+        Ok((*self.0.lock().expect("disk")).unwrap_or(u64::MAX))
+    }
 }
 
 struct RenamedEngine(DeterministicEngine, String);
@@ -148,8 +178,10 @@ impl EngineFactory for TestEngines {
         }
         self.built.fetch_add(1, Ordering::SeqCst);
         let engine = DeterministicEngine::with_delay(self.delay);
+        let hang = self.hang_first.lock().expect("hang").take();
         let engine: Box<dyn FaceEngine> = match self.model_id_override.lock().expect("m").clone() {
             Some(id) => Box::new(RenamedEngine(engine, id)),
+            None if hang.is_some() => Box::new(HangingEngine(engine, hang)),
             None => Box::new(engine),
         };
         Ok(BuiltEngine {
@@ -189,6 +221,7 @@ struct Harness {
     engines: Arc<TestEngines>,
     awake: Arc<CountingAwake>,
     opener: Arc<RecordingOpener>,
+    disk: Arc<TestDisk>,
 }
 
 fn harness(engines: TestEngines, settings: Settings) -> Harness {
@@ -213,11 +246,17 @@ fn harness_with_sink(
     let engines = Arc::new(engines);
     let awake = Arc::new(CountingAwake::default());
     let opener = Arc::new(RecordingOpener::default());
+    let disk = Arc::new(TestDisk::default());
     let service = AppService::new(Deps {
         sink: service_sink,
         engines: Arc::clone(&engines) as Arc<dyn EngineFactory>,
         keep_awake: Arc::clone(&awake) as Arc<dyn KeepAwake>,
         opener: Arc::clone(&opener) as Arc<dyn FolderOpener>,
+        disk: Arc::clone(&disk) as Arc<dyn lumen_core::disk::DiskSpace>,
+        app: AppInfo {
+            version: "1.2.3".to_owned(),
+            os: "testos x64".to_owned(),
+        },
         recent_file: tmp.path().join("config").join("recent.json"),
         settings,
     });
@@ -228,6 +267,7 @@ fn harness_with_sink(
         engines,
         awake,
         opener,
+        disk,
     }
 }
 
@@ -236,6 +276,7 @@ fn fast_settings() -> Settings {
         backup_interval: Duration::from_secs(3600),
         shutdown_grace: Duration::from_secs(10),
         progress_interval: Duration::from_millis(100),
+        photo_timeout: None,
     }
 }
 

@@ -78,6 +78,45 @@ pub struct ProjectSummary {
     pub decisions: Decisions,
     pub active_model: Option<String>,
     pub roots: Vec<RootInfo>,
+    /// Set when the project was damaged and Lumen restored it from a safety copy. It stays
+    /// until the person dismisses the notice.
+    pub recovery: Option<RecoveryNotice>,
+}
+
+/// A project that was repaired from a backup when it was opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryNotice {
+    /// Unix seconds of the safety copy that was used; `None` when it cannot be told.
+    pub restored_at: Option<i64>,
+}
+
+/// What a "delete the face data" run removed, in numbers a person can read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PurgeSummaryDto {
+    /// Faces found in the photos that were forgotten.
+    pub faces: usize,
+    /// Reference photos of people that were forgotten.
+    pub reference_photos: usize,
+    /// Old safety copies deleted (they held the same data).
+    pub backups_removed: usize,
+    /// Small face pictures deleted.
+    pub thumbnails_removed: usize,
+    /// A clean safety copy was made afterwards.
+    pub fresh_backup: bool,
+}
+
+/// What removing one person did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedPersonDto {
+    /// Reference photos of that person that were forgotten.
+    pub reference_photos: usize,
+    /// Faces that were assigned to them and are undecided again.
+    pub faces_released: usize,
+    /// How the faces sort now that the person is gone.
+    pub matching: MatchSummary,
 }
 
 /// One entry of the recent-projects list.
@@ -175,6 +214,8 @@ pub enum JobKind {
     Process,
     Match,
     Export,
+    /// Deleting face data or a person.
+    Privacy,
 }
 
 // ------------------------------------------------------------------ review

@@ -27,7 +27,7 @@ describe("reduceJob", () => {
       type: "scan-finished",
       payload: {
         inserted: 10, unchanged: 0, moved: 0, reappeared: 0, missing: 0,
-        files: 10, unreadable: 0, unavailableRoots: [],
+        files: 10, unreadable: 0, unavailableRoots: [], duplicates: 0, stale: 0,
       },
     });
     expect(done.activeJob).toBeNull();
@@ -42,7 +42,7 @@ describe("reduceJob", () => {
         type: "scan-finished",
         payload: {
           inserted: 5, unchanged: 0, moved: 0, reappeared: 0, missing: 0,
-          files: 5, unreadable: 0, unavailableRoots: [],
+          files: 5, unreadable: 0, unavailableRoots: [], duplicates: 0, stale: 0,
         },
       },
       { type: "job-started", job: "process" },
@@ -85,12 +85,12 @@ describe("reduceJob", () => {
       { type: "process-state", payload: { state: "running" } },
       { type: "process-progress", payload: { processed: 3, total: 3, failed: 0 } },
       { type: "process-state", payload: { state: "idle" } },
-      { type: "process-finished", payload: { counts, stoppedEarly: false } },
+      { type: "process-finished", payload: { counts, stoppedEarly: false, waiting: [] } },
     ]);
     expect(state.runState).toBe("idle");
     expect(state.activeJob).toBeNull();
     expect(state.process).toBeNull();
-    expect(state.processResult).toEqual({ counts, stoppedEarly: false });
+    expect(state.processResult).toEqual({ counts, stoppedEarly: false, waiting: [] });
   });
 
   it("ignores a late progress event once the run is idle", () => {
@@ -287,5 +287,30 @@ describe("reduceJob: export", () => {
   it("keeps processing as the active job when both look alive after a reload", () => {
     const state = run([{ type: "hydrate", runState: "running", job: "process", exportState: "idle" }]);
     expect(state.activeJob).toBe("process");
+  });
+  it("keeps one entry per unreachable folder and forgets them when a new run starts", () => {
+    const usb = { rootId: 2, path: "E:\Camp", label: "Camp" };
+    const state = run([
+      { type: "job-started", job: "process" },
+      { type: "root-unavailable", payload: usb },
+      { type: "root-unavailable", payload: usb },
+    ]);
+    expect(state.unreachable).toEqual([usb]);
+    expect(reduceJob(state, { type: "job-started", job: "process" }).unreachable).toEqual([]);
+  });
+
+  it("remembers that the safety copy failed, and clears it with the next run", () => {
+    const state = run([
+      { type: "job-started", job: "process" },
+      { type: "backup-warning", payload: { code: "no_space" } },
+    ]);
+    expect(state.backupWarning).toEqual({ code: "no_space" });
+    expect(reduceJob(state, { type: "job-started", job: "process" }).backupWarning).toBeNull();
+  });
+
+  it("treats deleting face data like any short job: it only holds the slot", () => {
+    const state = reduceJob(initialJobState, { type: "job-started", job: "privacy" });
+    expect(state.activeJob).toBe("privacy");
+    expect(reduceJob(state, { type: "job-ended", job: "privacy" }).activeJob).toBeNull();
   });
 });

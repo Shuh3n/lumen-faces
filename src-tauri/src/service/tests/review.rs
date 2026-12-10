@@ -396,6 +396,29 @@ fn a_face_and_its_photo_each_get_a_jpeg_thumbnail() {
 }
 
 #[test]
+fn a_face_nobody_listed_still_gets_its_thumbnail_straight_from_the_store() {
+    let h = plain();
+    h.reviewable(60);
+    // No review page, gallery or people list was asked for: nothing was "remembered".
+    let face = h.store_do(|store| {
+        (1..=60)
+            .find_map(|photo| {
+                store
+                    .faces_of_photo(lumen_core::ids::PhotoId(photo))
+                    .expect("faces")
+                    .first()
+                    .map(|f| f.id.0)
+            })
+            .expect("some photo has a face")
+    });
+    let jpeg = h
+        .service
+        .thumbnail(ThumbKind::Face(face))
+        .expect("thumbnail");
+    assert_eq!(decode_jpeg(&jpeg).width(), decode_jpeg(&jpeg).height());
+}
+
+#[test]
 fn unknown_faces_photos_and_closed_projects_are_a_plain_not_found() {
     let h = plain();
     assert!(h.service.thumbnail(ThumbKind::Face(1)).is_err());

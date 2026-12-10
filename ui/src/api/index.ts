@@ -15,10 +15,12 @@ import {
 
 export type {
   AppError,
+  BackupWarning,
   CalibrationDto,
   CandidateDto,
   CollageLayoutDto,
   Decisions,
+  DeletedPersonDto,
   EngineFallback,
   EngineInfo,
   EngineOptions,
@@ -52,15 +54,19 @@ export type {
   ProcessProgress,
   ProcessState,
   ProjectSummary,
+  PurgeSummaryDto,
   RecentProject,
+  RecoveryNotice,
   ReviewItemDto,
   ReviewPageDto,
   RootInfo,
+  RootUnavailable,
   RunStateDto,
   ScanFinished,
   ScanProgress,
   Strictness,
   UndoResultDto,
+  WaitingRoot,
 } from "../bindings";
 
 export class ApiError extends Error {
@@ -136,6 +142,14 @@ const realApi = {
   lastExport: () => unwrap(commands.lastExport()),
   /** Shows a folder of the last export in File Explorer. Refuses any other folder. */
   openFolder: (path: string) => unwrap(commands.openFolder(path)),
+  /** Forgets every face found in the photos and every reference photo. Cannot be undone. */
+  purgeBiometrics: () => unwrap(commands.purgeBiometrics()),
+  /** Removes one person and sorts the faces again. Cannot be undone. */
+  deletePerson: (personId: number) => unwrap(commands.deletePerson(personId)),
+  /** Writes the support report (a .zip without photos, names or faces) to a chosen file. */
+  saveDiagnostics: (path: string) => unwrap(commands.saveDiagnostics(path)),
+  /** The "your project was repaired" notice was read. */
+  dismissRecoveryNotice: () => unwrap(commands.dismissRecoveryNotice()),
 };
 
 export type Api = typeof realApi;
@@ -151,6 +165,8 @@ export interface Backend {
   thumbUrl: (kind: ThumbKind, id: number) => string;
   /** Folder picker; `null` when the person cancels. */
   pickFolder: (title: string) => Promise<string | null>;
+  /** "Save as" dialog; `null` when the person cancels. */
+  pickSaveFile: (title: string, defaultName: string) => Promise<string | null>;
 }
 
 let override: Backend | null = null;
@@ -181,6 +197,14 @@ export async function pickFolder(title: string): Promise<string | null> {
   if (override) return override.pickFolder(title);
   const { open } = await import("@tauri-apps/plugin-dialog");
   const chosen = await open({ directory: true, multiple: false, title });
+  return typeof chosen === "string" ? chosen : null;
+}
+
+/** Opens the system "save as" dialog for a .zip. Resolves with the chosen path, or `null` on cancel. */
+export async function pickSaveFile(title: string, defaultName: string): Promise<string | null> {
+  if (override) return override.pickSaveFile(title, defaultName);
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  const chosen = await save({ title, defaultPath: defaultName, filters: [{ name: "ZIP", extensions: ["zip"] }] });
   return typeof chosen === "string" ? chosen : null;
 }
 

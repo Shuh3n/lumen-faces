@@ -42,10 +42,19 @@ export const commands = {
 	lastExport: (options?: InvokeOptions) => typedError<LastExportDto | null, AppError>(__TAURI_INVOKE("last_export", undefined, options)),
 	/** Shows a folder of the last export in the file manager; refuses any other folder. */
 	openFolder: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_folder", { path }, options)),
+	/** Forgets every face found in the photos and every reference photo; see `AppService`. */
+	purgeBiometrics: (options?: InvokeOptions) => typedError<PurgeSummaryDto, AppError>(__TAURI_INVOKE("purge_biometrics", undefined, options)),
+	/** Removes one person and sorts the faces again. */
+	deletePerson: (personId: number, options?: InvokeOptions) => typedError<DeletedPersonDto, AppError>(__TAURI_INVOKE("delete_person", { personId }, options)),
+	/** Writes the support report to the `.zip` the person chose in the save dialog. */
+	saveDiagnostics: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("save_diagnostics", { path }, options)),
+	/** The person has read the "your project was repaired" notice. */
+	dismissRecoveryNotice: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("dismiss_recovery_notice", undefined, options)),
 };
 
 /** Events */
 export const events = {
+	backupWarning: makeEvent<BackupWarning, BackupWarning>("backup-warning"),
 	engineFallback: makeEvent<EngineFallback, EngineFallback>("engine-fallback"),
 	engineReady: makeEvent<EngineReady, EngineReady>("engine-ready"),
 	enrollFinished: makeEvent<EnrollFinished, EnrollFinished>("enroll-finished"),
@@ -57,6 +66,7 @@ export const events = {
 	processFinished: makeEvent<ProcessFinished, ProcessFinished>("process-finished"),
 	processProgress: makeEvent<ProcessProgress, ProcessProgress>("process-progress"),
 	processState: makeEvent<ProcessState, ProcessState>("process-state"),
+	rootUnavailable: makeEvent<RootUnavailable, RootUnavailable>("root-unavailable"),
 	scanFinished: makeEvent<ScanFinished, ScanFinished>("scan-finished"),
 	scanProgress: makeEvent<ScanProgress, ScanProgress>("scan-progress"),
 };
@@ -106,6 +116,15 @@ export type AppError = {
 	message: string,
 };
 
+/**
+ *  `backup-warning`: the safety copy of the project could not be made (disk full...).
+ *  Sent once per run; the work itself carries on.
+ */
+export type BackupWarning = {
+	/**  `no_space` or `files`. */
+	code: string,
+};
+
 /**  What Lumen could learn from the answers given so far. */
 export type CalibrationDto = {
 	/**  Answers given so far. */
@@ -142,6 +161,16 @@ export type Decisions = {
 	unknown: number,
 	manual: number,
 	rejected: number,
+};
+
+/**  What removing one person did. */
+export type DeletedPersonDto = {
+	/**  Reference photos of that person that were forgotten. */
+	referencePhotos: number,
+	/**  Faces that were assigned to them and are undecided again. */
+	facesReleased: number,
+	/**  How the faces sort now that the person is gone. */
+	matching: MatchSummary,
 };
 
 /**
@@ -344,7 +373,9 @@ export type JobError = {
 };
 
 /**  The long jobs. Only one runs at a time. */
-export type JobKind = "scan" | "enroll" | "process" | "match" | "export";
+export type JobKind = "scan" | "enroll" | "process" | "match" | "export" | 
+/**  Deleting face data or a person. */
+"privacy";
 
 /**  The export that was started last in this project. */
 export type LastExportDto = {
@@ -403,6 +434,8 @@ export type ProcessFinished = {
 	counts: PhotoCounts,
 	/**  True when it was stopped before every photo was done. */
 	stoppedEarly: boolean,
+	/**  Photo folders that could not be reached, with the photos that wait for them. */
+	waiting: WaitingRoot[],
 };
 
 /**  `process-progress`, at most 10 per second. */
@@ -431,6 +464,25 @@ export type ProjectSummary = {
 	decisions: Decisions,
 	activeModel?: string | null,
 	roots: RootInfo[],
+	/**
+	 *  Set when the project was damaged and Lumen restored it from a safety copy. It stays
+	 *  until the person dismisses the notice.
+	 */
+	recovery?: RecoveryNotice | null,
+};
+
+/**  What a "delete the face data" run removed, in numbers a person can read. */
+export type PurgeSummaryDto = {
+	/**  Faces found in the photos that were forgotten. */
+	faces: number,
+	/**  Reference photos of people that were forgotten. */
+	referencePhotos: number,
+	/**  Old safety copies deleted (they held the same data). */
+	backupsRemoved: number,
+	/**  Small face pictures deleted. */
+	thumbnailsRemoved: number,
+	/**  A clean safety copy was made afterwards. */
+	freshBackup: boolean,
 };
 
 /**  One entry of the recent-projects list. */
@@ -451,6 +503,12 @@ export type RecognizerChoice =
 "aurafaceFp16" | 
 /**  SFace. */
 "sface";
+
+/**  A project that was repaired from a backup when it was opened. */
+export type RecoveryNotice = {
+	/**  Unix seconds of the safety copy that was used; `None` when it cannot be told. */
+	restoredAt?: number | null,
+};
 
 /**  A face that waits for a person to look at it. */
 export type ReviewItemDto = {
@@ -482,6 +540,16 @@ export type RootInfo = {
 	available: boolean,
 };
 
+/**
+ *  `root-unavailable`: a photo folder could not be reached during the run (unplugged drive).
+ *  Its photos stay waiting; nothing is lost. Sent once per folder per run.
+ */
+export type RootUnavailable = {
+	rootId: number,
+	path: string,
+	label: string,
+};
+
 /**  State of the processing run. */
 export type RunStateDto = "idle" | "starting" | "running" | "paused" | "stopping";
 
@@ -498,6 +566,10 @@ export type ScanFinished = {
 	unreadable: number,
 	/**  Labels of the photo folders that were not available (unplugged drive...). */
 	unavailableRoots: string[],
+	/**  Files that are a copy of another one in the project: counted once. */
+	duplicates: number,
+	/**  Photos already processed whose file is no longer in its folder. */
+	stale: number,
 };
 
 /**  `scan-progress` */
@@ -524,6 +596,14 @@ export type UndoResultDto = {
 	/**  Faces whose answer was taken back, the newest first. */
 	faces: number[],
 	undoDepth: number,
+};
+
+/**  Photos waiting for a drive to be connected. */
+export type WaitingRoot = {
+	rootId: number,
+	label: string,
+	path: string,
+	photos: number,
 };
 
 /* Tauri Specta runtime */

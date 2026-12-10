@@ -8,13 +8,14 @@ import { Callout } from "../../components/ui/callout";
 import { toUserError, type UserError } from "../../lib/errors";
 import { scrollBehavior } from "../../lib/use-focus";
 import { useJobStore } from "../../state/job-store";
-import { setOpenProject, useLastExport } from "../../state/queries";
+import { refreshSummary, setOpenProject, useLastExport } from "../../state/queries";
 import { useShareStore } from "../../state/share-store";
 import { hasProblems } from "../people/feedback";
 import { PeopleStep } from "../people/PeopleStep";
 import { PhotosStep } from "../photos/PhotosStep";
 import { ResultsStep } from "../results/ResultsStep";
 import { ShareStep } from "../share/ShareStep";
+import { RecoveryNotice } from "./RecoveryNotice";
 import { StepCard } from "./StepCard";
 import { deriveSteps, type StepId, STEP_ORDER, type StepStatus, stepIsWorking } from "./steps";
 
@@ -83,6 +84,15 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
     goTo("share");
   }, [shareRequested]);
 
+  /** The person read the "your project was repaired" notice. */
+  async function dismissRecovery() {
+    try {
+      await api.dismissRecoveryNotice();
+    } finally {
+      await refreshSummary(client);
+    }
+  }
+
   async function closeProject() {
     setCloseError(null);
     try {
@@ -135,6 +145,10 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
           <Callout tone="warn">
             {closeError.code === "busy" ? t("topBar.closeBusy") : closeError.message || t("errors.generic")}
           </Callout>
+        )}
+
+        {summary.recovery && (
+          <RecoveryNotice restoredAt={summary.recovery.restoredAt ?? null} onDismiss={() => void dismissRecovery()} />
         )}
 
         {STEP_ORDER.map((id, index) => (

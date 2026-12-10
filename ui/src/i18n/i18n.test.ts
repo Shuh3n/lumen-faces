@@ -90,4 +90,19 @@ describe("copy rules", () => {
       }
     }
   });
+
+  it("never calls face data by its technical name, in either language", () => {
+    for (const tree of [en, es]) {
+      for (const text of all(tree)) {
+        expect(text).not.toMatch(/embedding|biometr|vector/i);
+      }
+    }
+  });
+
+  it("states in the delete-everything copy that it cannot be undone", () => {
+    expect(en.privacy.purge.irreversible).toMatch(/cannot be undone/);
+    expect(es.privacy.purge.irreversible).toMatch(/no se puede deshacer/);
+    expect(en.privacy.purge.checkbox).toMatch(/cannot be undone/);
+    expect(es.privacy.purge.checkbox).toMatch(/no se puede deshacer/);
+  });
 });

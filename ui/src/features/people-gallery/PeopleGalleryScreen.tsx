@@ -10,8 +10,10 @@ import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
 import { Spinner } from "../../components/ui/spinner";
 import { toUserError } from "../../lib/errors";
+import { useJobStore } from "../../state/job-store";
 import { queryKeys, refreshSummary } from "../../state/queries";
 import { useShareStore } from "../../state/share-store";
+import { RemovePersonButton } from "./RemovePersonButton";
 
 const PAGE_SIZE = 24;
 
@@ -24,6 +26,8 @@ export function PeopleGalleryScreen({ onLeave }: PeopleGalleryScreenProps) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<PersonDto | null>(null);
   const [returnedFrom, setReturnedFrom] = useState<number | null>(null);
+  // Said on the list after a person was removed, since their own page is gone.
+  const [removedName, setRemovedName] = useState<string | null>(null);
 
   const back = useCallback(() => {
     if (selected) {
@@ -64,9 +68,16 @@ export function PeopleGalleryScreen({ onLeave }: PeopleGalleryScreenProps) {
       </header>
       <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:py-8">
         {selected ? (
-          <PersonPhotos person={selected} onLeave={onLeave} />
+          <PersonPhotos
+            person={selected}
+            onLeave={onLeave}
+            onRemoved={() => {
+              setRemovedName(selected.name);
+              setSelected(null);
+            }}
+          />
         ) : (
-          <PeopleList onSelect={setSelected} focusPerson={returnedFrom} />
+          <PeopleList onSelect={setSelected} focusPerson={returnedFrom} removedName={removedName} />
         )}
       </main>
     </div>
@@ -75,7 +86,15 @@ export function PeopleGalleryScreen({ onLeave }: PeopleGalleryScreenProps) {
 
 // ------------------------------------------------------------------- people
 
-function PeopleList({ onSelect, focusPerson }: { onSelect: (person: PersonDto) => void; focusPerson: number | null }) {
+function PeopleList({
+  onSelect,
+  focusPerson,
+  removedName,
+}: {
+  onSelect: (person: PersonDto) => void;
+  focusPerson: number | null;
+  removedName: string | null;
+}) {
   const { t } = useTranslation();
   const people = useQuery({ queryKey: queryKeys.people, queryFn: api.peopleList, retry: false });
   const heading = useRef<HTMLHeadingElement>(null);
@@ -93,6 +112,7 @@ function PeopleList({ onSelect, focusPerson }: { onSelect: (person: PersonDto) =
       <h1 id="people-heading" ref={heading} tabIndex={-1} className="text-2xl font-bold outline-offset-8 sm:text-3xl">
         {t("peopleGallery.heading")}
       </h1>
+      {removedName && <Callout tone="success">{t("peopleGallery.remove.done", { name: removedName })}</Callout>}
       {people.isPending && (
         <p className="flex items-center gap-2 font-semibold" role="status">
           <Spinner className="size-5" />
@@ -139,7 +159,16 @@ function PeopleList({ onSelect, focusPerson }: { onSelect: (person: PersonDto) =
 
 // ------------------------------------------------------------------- photos
 
-function PersonPhotos({ person, onLeave }: { person: PersonDto; onLeave: () => void }) {
+function PersonPhotos({
+  person,
+  onLeave,
+  onRemoved,
+}: {
+  person: PersonDto;
+  onLeave: () => void;
+  /** The person was removed from the project: their page no longer exists. */
+  onRemoved: () => void;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -147,6 +176,28 @@ function PersonPhotos({ person, onLeave }: { person: PersonDto; onLeave: () => v
   const [removed, setRemoved] = useState<Set<number>>(new Set());
   const [lastRemoved, setLastRemoved] = useState<number | null>(null);
   const [problem, setProblem] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeFailed, setRemoveFailed] = useState(false);
+
+  async function removePerson() {
+    setRemoving(true);
+    setRemoveFailed(false);
+    useJobStore.getState().dispatch({ type: "job-started", job: "privacy" });
+    try {
+      await api.deletePerson(person.id);
+      // The faces were sorted again by the backend: every list that showed them is out of date.
+      void client.invalidateQueries({ queryKey: queryKeys.people });
+      void client.invalidateQueries({ queryKey: queryKeys.review });
+      void client.invalidateQueries({ queryKey: ["export-preview"] });
+      void refreshSummary(client);
+      onRemoved();
+    } catch {
+      setRemoveFailed(true);
+    } finally {
+      useJobStore.getState().dispatch({ type: "job-ended", job: "privacy" });
+      setRemoving(false);
+    }
+  }
 
   useEffect(() => {
     heading.current?.focus();
@@ -262,6 +313,7 @@ function PersonPhotos({ person, onLeave }: { person: PersonDto; onLeave: () => v
       </div>
 
       {problem && <Callout tone="error">{t("peopleGallery.removeFailed")}</Callout>}
+      {removeFailed && <Callout tone="error">{t("peopleGallery.remove.failed", { name: person.name })}</Callout>}
       {lastRemoved !== null && (
         <Callout
           tone="info"
@@ -320,6 +372,10 @@ function PersonPhotos({ person, onLeave }: { person: PersonDto; onLeave: () => v
           </Button>
         </div>
       )}
+
+      <div className="border-t border-border pt-6">
+        <RemovePersonButton name={person.name} disabled={removing} onConfirm={() => void removePerson()} />
+      </div>
     </section>
   );
 }

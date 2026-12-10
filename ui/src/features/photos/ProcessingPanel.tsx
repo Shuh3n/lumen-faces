@@ -2,7 +2,7 @@ import { Cpu, Pause, Play, ShieldCheck, Square, Zap } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { ProcessProgress, RunStateDto } from "../../api";
+import type { BackupWarning, ProcessProgress, RootUnavailable, RunStateDto } from "../../api";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,6 +24,10 @@ export interface ProcessingPanelProps {
   progress: ProcessProgress | null;
   engine: "gpu" | "cpu" | null;
   fellBack: boolean;
+  /** Folders that could not be reached: their photos are skipped for now. */
+  unreachable?: RootUnavailable[];
+  /** The safety copy could not be saved; the work goes on. */
+  backupWarning?: BackupWarning | null;
   onPause: () => void;
   onResume: () => void;
   onStop: () => void;
@@ -34,6 +38,8 @@ export function ProcessingPanel({
   progress,
   engine,
   fellBack,
+  unreachable = [],
+  backupWarning = null,
   onPause,
   onResume,
   onStop,
@@ -109,6 +115,14 @@ export function ProcessingPanel({
       </div>
 
       {fellBack && <Callout tone="info">{t("photos.fallback")}</Callout>}
+      {unreachable.length > 0 && (
+        <Callout tone="warn">{t("photos.unreachable", { names: unreachable.map((root) => root.label).join(", ") })}</Callout>
+      )}
+      {backupWarning && (
+        <Callout tone="warn">
+          {backupWarning.code === "no_space" ? t("photos.backupWarning.noSpace") : t("photos.backupWarning.other")}
+        </Callout>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         {paused ? (

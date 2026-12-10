@@ -56,6 +56,10 @@ export interface MockReviewHooks {
 export interface MockReview {
   /** Starts over with `people` people and `review` faces waiting for a person to look at. */
   reset: (options: { people: number; review: number }) => void;
+  /** The person was removed from the project: their faces go back to "not sure". */
+  removePerson: (id: number) => { releasedFaces: number };
+  /** The face data was deleted: every face is gone, the people (names) stay. */
+  purge: () => { faces: number };
   api: Pick<
     Api,
     | "reviewQueue"
@@ -80,6 +84,7 @@ export function createMockReview(hooks: MockReviewHooks): MockReview {
   let undo: Undoable[] = [];
   let clock = 0;
   let customized = false;
+  let removed = new Set<number>();
 
   const byId = (id: number) => faces.find((f) => f.id === id) ?? fail("database", "The project data could not be read or saved.");
   const nameOf = (person: number) => MOCK_NAMES[(person - 1) % MOCK_NAMES.length] ?? `Person ${person}`;
@@ -103,6 +108,7 @@ export function createMockReview(hooks: MockReviewHooks): MockReview {
     clock = 0;
     undo = [];
     customized = false;
+    removed = new Set();
     faces = [];
     for (let k = 0; k < review; k++) {
       const first = (k % Math.max(people, 1)) + 1;
@@ -122,6 +128,30 @@ export function createMockReview(hooks: MockReviewHooks): MockReview {
       manual: shown.manual - count("manual"),
       rejected: shown.rejected - count("rejected"),
     };
+  }
+
+  function removePerson(id: number) {
+    removed.add(id);
+    let releasedFaces = 0;
+    for (const face of faces) {
+      face.candidates = face.candidates.filter((candidate) => candidate !== id);
+      if (face.person === id) {
+        Object.assign(face, { status: "review" as Status, person: null, skippedAt: null });
+        releasedFaces++;
+      }
+    }
+    undo = [];
+    syncDecisions();
+    return { releasedFaces };
+  }
+
+  function purge() {
+    const before = faces.length;
+    faces = [];
+    undo = [];
+    offset = { auto: 0, review: 0, manual: 0, rejected: 0 };
+    hooks.setDecisions({ auto: 0, review: 0, unknown: 0, manual: 0, rejected: 0 });
+    return { faces: before };
   }
 
   const queue = () =>
@@ -201,16 +231,15 @@ export function createMockReview(hooks: MockReviewHooks): MockReview {
       return { faces: changed, undoDepth: undo.length };
     },
     async peopleList(): Promise<PersonDto[]> {
-      return Array.from({ length: people }, (_, i) => {
-        const id = i + 1;
-        return {
+      return Array.from({ length: people }, (_, i) => i + 1)
+        .filter((id) => !removed.has(id))
+        .map((id) => ({
           id,
           name: nameOf(id),
           group: null,
           photoCount: gallery(id).length,
           representativeFaceId: picture(id),
-        };
-      });
+        }));
     },
     async personGallery(personId, offset, limit) {
       const all = gallery(personId);
@@ -235,7 +264,7 @@ export function createMockReview(hooks: MockReviewHooks): MockReview {
     },
   };
 
-  return { reset, api, thumbUrl };
+  return { reset, removePerson, purge, api, thumbUrl };
 }
 
 // ------------------------------------------------------------ placeholder images

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type {
+  BackupWarning,
   EngineFallback,
   EngineInfo,
   EngineReady,
@@ -15,6 +16,7 @@ import type {
   ProcessFinished,
   ProcessProgress,
   ProcessState,
+  RootUnavailable,
   RunStateDto,
   ScanFinished,
   ScanProgress,
@@ -39,6 +41,10 @@ export interface JobState {
   engine: "gpu" | "cpu" | null;
   /** True when the graphics card was given up on. A calm notice, not an error. */
   fellBack: boolean;
+  /** Photo folders that could not be reached during this run (an unplugged drive). */
+  unreachable: RootUnavailable[];
+  /** The safety copy could not be made during this run. A calm notice; the work goes on. */
+  backupWarning: BackupWarning | null;
   error: JobError | null;
 }
 
@@ -56,6 +62,8 @@ export const initialJobState: JobState = {
   exportResult: null,
   engine: null,
   fellBack: false,
+  unreachable: [],
+  backupWarning: null,
   error: null,
 };
 
@@ -74,6 +82,8 @@ export type JobEvent =
   | { type: "dismiss-export-result" }
   | { type: "engine-ready"; payload: EngineReady }
   | { type: "engine-fallback"; payload: EngineFallback }
+  | { type: "root-unavailable"; payload: RootUnavailable }
+  | { type: "backup-warning"; payload: BackupWarning }
   | { type: "job-error"; payload: JobError }
   /** The person just started a job (before the backend confirms with events). */
   | { type: "job-started"; job: JobKind }
@@ -107,9 +117,12 @@ export function reduceJob(state: JobState, event: JobEvent): JobState {
             scanResult: null,
             engine: null,
             fellBack: false,
+            unreachable: [],
+            backupWarning: null,
             runState: state.runState === "idle" ? "starting" : state.runState,
           };
         case "match":
+        case "privacy":
           return fresh;
         case "export":
           return {
@@ -198,6 +211,13 @@ export function reduceJob(state: JobState, event: JobEvent): JobState {
       };
     case "engine-fallback":
       return { ...state, engine: "cpu", fellBack: true };
+    case "root-unavailable":
+      // Once per folder, but a reload of the window could repeat it: keep one entry each.
+      return state.unreachable.some((root) => root.rootId === event.payload.rootId)
+        ? state
+        : { ...state, unreachable: [...state.unreachable, event.payload] };
+    case "backup-warning":
+      return { ...state, backupWarning: event.payload };
     case "job-error": {
       const wasActive = state.activeJob === event.payload.job;
       return {

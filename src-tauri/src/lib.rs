@@ -6,22 +6,34 @@ pub mod service;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{Manager, WindowEvent};
 
 use crate::adapters::{OnnxEngineFactory, SystemFolderOpener, SystemKeepAwake};
 use crate::ipc::TauriSink;
-use crate::service::{AppService, Deps, Settings};
+use crate::service::lifecycle::{CloseGate, WindowControls, bring_to_front, drain_then};
+use crate::service::{AppInfo, AppService, Deps, Settings};
 
-/// Set once the window asked to close, so a second click does not start a second drain.
-struct Closing(AtomicBool);
+/// The real main window, for [`bring_to_front`].
+struct MainWindow(tauri::WebviewWindow);
+
+impl WindowControls for MainWindow {
+    fn unminimize(&self) {
+        let _ = self.0.unminimize();
+    }
+
+    fn show(&self) {
+        let _ = self.0.show();
+    }
+
+    fn focus(&self) {
+        let _ = self.0.set_focus();
+    }
+}
 
 fn focus_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+        bring_to_front(&MainWindow(window));
     }
 }
 
@@ -34,6 +46,11 @@ fn build_service(app: &tauri::App) -> Result<AppService, Box<dyn std::error::Err
         }),
         keep_awake: Arc::new(SystemKeepAwake),
         opener: Arc::new(SystemFolderOpener),
+        disk: Arc::new(lumen_store::SystemDisk),
+        app: AppInfo {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            os: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        },
         recent_file: config_dir.join("recent-projects.json"),
         settings: Settings::default(),
     }))
@@ -46,16 +63,13 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     };
     api.prevent_close();
     let app = window.app_handle().clone();
-    if app.state::<Closing>().0.swap(true, Ordering::SeqCst) {
+    if !app.state::<CloseGate>().begin() {
         return;
     }
     // Looks closed at once; the drain (a few seconds at most) happens behind it.
     let _ = window.hide();
     let service = app.state::<AppService>().inner().clone();
-    std::thread::spawn(move || {
-        service.shutdown();
-        app.exit(0);
-    });
+    std::thread::spawn(move || drain_then(&service, || app.exit(0)));
 }
 
 pub fn run() {
@@ -90,7 +104,7 @@ pub fn run() {
         .setup(move |app| {
             builder.mount_events(app)?;
             app.manage(build_service(app)?);
-            app.manage(Closing(AtomicBool::new(false)));
+            app.manage(CloseGate::default());
             Ok(())
         })
         .on_window_event(on_window_event)

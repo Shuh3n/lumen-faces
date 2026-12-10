@@ -10,13 +10,13 @@ use tauri::{AppHandle, Manager, State};
 use tauri_specta::{Builder, ErrorHandlingMode, Event, collect_commands, collect_events};
 
 use crate::service::events::{
-    EngineFallback, EngineReady, EnrollFinished, EnrollProgress, ExportFinished, ExportProgress,
-    ExportState, JobError, ProcessFinished, ProcessProgress, ProcessState, ScanFinished,
-    ScanProgress,
+    BackupWarning, EngineFallback, EngineReady, EnrollFinished, EnrollProgress, ExportFinished,
+    ExportProgress, ExportState, JobError, ProcessFinished, ProcessProgress, ProcessState,
+    RootUnavailable, ScanFinished, ScanProgress,
 };
 use crate::service::types::{
-    CalibrationDto, ExportOptionsDto, ExportPreviewDto, FaceDecision, GalleryPageDto,
-    LastExportDto, PersonDto, ReviewPageDto, UndoResultDto,
+    CalibrationDto, DeletedPersonDto, ExportOptionsDto, ExportPreviewDto, FaceDecision,
+    GalleryPageDto, LastExportDto, PersonDto, PurgeSummaryDto, ReviewPageDto, UndoResultDto,
 };
 use crate::service::{
     AppError, AppEvent, AppService, EngineInfo, EngineOptions, EventSink, JobKind, MatchSummary,
@@ -46,6 +46,8 @@ named_events! {
     ExportState => "export-state",
     ExportFinished => "export-finished",
     JobError => "job-error",
+    RootUnavailable => "root-unavailable",
+    BackupWarning => "backup-warning",
 }
 
 /// Forwards service events to the window.
@@ -75,6 +77,8 @@ impl EventSink for TauriSink {
             AppEvent::ExportState(p) => p.emit(&self.app),
             AppEvent::ExportFinished(p) => p.emit(&self.app),
             AppEvent::JobError(p) => p.emit(&self.app),
+            AppEvent::RootUnavailable(p) => p.emit(&self.app),
+            AppEvent::BackupWarning(p) => p.emit(&self.app),
         };
         if let Err(e) = sent {
             eprintln!("lumen: could not send an event to the window: {e}");
@@ -309,6 +313,37 @@ async fn open_folder(service: State<'_, AppService>, path: String) -> Result<(),
     blocking(&service, move |s| s.open_folder(Path::new(&path))).await
 }
 
+/// Forgets every face found in the photos and every reference photo; see `AppService`.
+#[tauri::command]
+async fn purge_biometrics(service: State<'_, AppService>) -> Result<PurgeSummaryDto, AppError> {
+    blocking(&service, AppService::purge_biometrics).await
+}
+
+/// Removes one person and sorts the faces again.
+#[tauri::command]
+async fn delete_person(
+    service: State<'_, AppService>,
+    person_id: i64,
+) -> Result<DeletedPersonDto, AppError> {
+    blocking(&service, move |s| s.delete_person(person_id)).await
+}
+
+/// Writes the support report to the `.zip` the person chose in the save dialog.
+#[tauri::command]
+async fn save_diagnostics(service: State<'_, AppService>, path: String) -> Result<(), AppError> {
+    blocking(&service, move |s| s.save_diagnostics(Path::new(&path))).await
+}
+
+/// The person has read the "your project was repaired" notice.
+#[tauri::command]
+async fn dismiss_recovery_notice(service: State<'_, AppService>) -> Result<(), AppError> {
+    blocking(&service, |s| {
+        s.dismiss_recovery_notice();
+        Ok(())
+    })
+    .await
+}
+
 /// Answers a `lumen-thumb` request on a blocking thread: building a thumbnail decodes a photo.
 pub fn answer_thumbnail_request(
     app: AppHandle,
@@ -378,6 +413,10 @@ pub fn builder() -> Builder<tauri::Wry> {
             export_state,
             last_export,
             open_folder,
+            purge_biometrics,
+            delete_person,
+            save_diagnostics,
+            dismiss_recovery_notice,
         ])
         .events(collect_events![
             ScanProgress,
@@ -393,6 +432,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             ExportState,
             ExportFinished,
             JobError,
+            RootUnavailable,
+            BackupWarning,
         ])
         // Failures come back as a typed `{ status: "error", error: AppError }`.
         .error_handling(ErrorHandlingMode::Result)
@@ -452,5 +493,7 @@ mod tests {
         assert_eq!(<ExportState as Event>::NAME, "export-state");
         assert_eq!(<ExportFinished as Event>::NAME, "export-finished");
         assert_eq!(<JobError as Event>::NAME, "job-error");
+        assert_eq!(<RootUnavailable as Event>::NAME, "root-unavailable");
+        assert_eq!(<BackupWarning as Event>::NAME, "backup-warning");
     }
 }

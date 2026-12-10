@@ -172,7 +172,7 @@
       "gpu": "Usando la tarjeta gráfica",
       "cpu": "Usando el procesador"
     },
-    "fallback": "La tarjeta gráfica tuvo un problema, así que Lumen cambió al procesador. Puede ir un poco más lento, pero todo sigue guardándose.",
+    "fallback": "La tarjeta gráfica tuvo un problema o dejó de responder, así que Lumen cambió al procesador. Puede ir un poco más lento, pero todo sigue guardándose.",
     "pause": "Pausar",
     "resume": "Reanudar",
     "stop": "Detener la búsqueda",
@@ -199,10 +199,27 @@
       "missing_one": "{{count}} foto ya no se encuentra",
       "missing_other": "{{count}} fotos ya no se encuentran",
       "missingWhy": "El archivo se movió o se borró, o su unidad no está conectada. Conéctala y presiona Buscar de nuevo.",
-      "lookAgain": "Buscar de nuevo"
+      "lookAgain": "Buscar de nuevo",
+      "notesTitle": "Para que lo sepas",
+      "duplicates_one": "{{count}} foto repetida se cuenta una sola vez",
+      "duplicates_other": "{{count}} fotos repetidas se cuentan una sola vez",
+      "duplicatesWhy": "Lumen encontró la misma imagen en más de un lugar. La revisa una sola vez.",
+      "stale_one": "{{count}} foto ya no está en su carpeta",
+      "stale_other": "{{count}} fotos ya no están en su carpeta",
+      "staleWhy": "Ya se habían revisado, así que las personas que aparecen en ellas siguen contando. Para compartirlas, vuelve a poner los archivos en su carpeta."
     },
     "problemsSoFar_one": "{{count}} foto no se pudo leer hasta ahora",
-    "problemsSoFar_other": "{{count}} fotos no se pudieron leer hasta ahora"
+    "problemsSoFar_other": "{{count}} fotos no se pudieron leer hasta ahora",
+    "waiting": {
+      "title_one": "{{count, number}} foto espera a que conectes “{{name}}”.",
+      "title_other": "{{count, number}} fotos esperan a que conectes “{{name}}”.",
+      "help": "Tus fotos están a salvo. Vuelve a conectar la unidad y presiona Buscar de nuevo, o elige dónde está ahora la carpeta."
+    },
+    "unreachable": "Algunas fotos están en una unidad que no está conectada: {{names}}. Lumen las deja para después y sigue con las demás.",
+    "backupWarning": {
+      "noSpace": "No hay espacio suficiente para guardar una copia de seguridad de tu proyecto. Tu trabajo se sigue guardando. Libera espacio pronto.",
+      "other": "Lumen no pudo guardar una copia de seguridad ahora. Tu trabajo se sigue guardando."
+    }
   },
   "eta": {
     "calculating": "Calculando el tiempo que falta…",
@@ -252,6 +269,21 @@
     "languages": {
       "es": "Español",
       "en": "English"
+    },
+    "privacy": {
+      "title": "Privacidad",
+      "explain": "Los datos de las caras son lo que Lumen usa para reconocer a las personas. Se quedan en esta computadora. Puedes borrarlos cuando quieras, por ejemplo al terminar el evento.",
+      "open": "Borrar los datos de las caras…"
+    },
+    "help": {
+      "title": "Ayuda",
+      "explain": "Si algo sale mal, puedes guardar un informe y enviárselo a la persona que te ayuda. No contiene fotos, nombres ni caras.",
+      "save": "Guardar un informe para pedir ayuda",
+      "saving": "Guardando…",
+      "saved": "Informe guardado. Puedes enviar ese archivo a la persona que te ayuda.",
+      "failed": "No se pudo guardar el informe. Prueba guardarlo en otra carpeta.",
+      "pickTitle": "Guardar el informe",
+      "fileName": "informe-lumen.zip"
     }
   },
   "job": {
@@ -259,7 +291,8 @@
     "enroll": "leyendo a las personas",
     "process": "buscando personas",
     "match": "ordenando las caras",
-    "export": "preparando las fotos para compartir"
+    "export": "preparando las fotos para compartir",
+    "privacy": "borrando datos"
   },
   "boot": {
     "loading": "Abriendo Lumen…"
@@ -333,7 +366,19 @@
     "undo": "Deshacer",
     "undone": "La foto volvió.",
     "removeFailed": "No se pudo guardar ese cambio. Inténtalo de nuevo.",
-    "exportOne": "Exportar solo a {{name}}"
+    "exportOne": "Exportar solo a {{name}}",
+    "remove": {
+      "open": "Quitar a {{name}} del proyecto",
+      "title": "¿Quitar a {{name}}?",
+      "deleted": "Lumen olvidará a {{name}}: su nombre, sus fotos de referencia y lo que Lumen decidió sobre esa persona.",
+      "kept": "Tus fotos y las carpetas que ya compartiste se quedan como están.",
+      "irreversible": "Esto no se puede deshacer.",
+      "confirm": "Sí, quitar",
+      "cancel": "No, conservar",
+      "working": "Quitando…",
+      "done": "{{name}} se quitó del proyecto.",
+      "failed": "No se pudo quitar a {{name}}. Inténtalo de nuevo."
+    }
   },
   "calibration": {
     "title": "Lumen puede ajustarse con tus respuestas",
@@ -489,6 +534,37 @@
         "other": "Intenta de nuevo; si sigue igual, elige otra carpeta."
       },
       "retry": "Intentar de nuevo con los que fallaron"
+    }
+  },
+  "recovery": {
+    "title": "Lumen reparó tu proyecto",
+    "body": "Lumen reparó el proyecto con la copia de seguridad del {{date}}. Lo último que hiciste puede faltar.",
+    "bodyNoDate": "Lumen reparó el proyecto con una copia de seguridad. Lo último que hiciste puede faltar.",
+    "dismiss": "Entendido"
+  },
+  "privacy": {
+    "purge": {
+      "title": "¿Borrar los datos de las caras?",
+      "intro": "Lumen olvidará lo que aprendió para reconocer a las personas de este proyecto.",
+      "deletedTitle": "Qué se borra",
+      "deleted1": "Los datos de las caras que Lumen usó para reconocer a las personas en tus fotos.",
+      "deleted2": "Las fotos de referencia que diste de cada persona.",
+      "deleted3": "Tus respuestas cuando revisaste caras.",
+      "deleted4": "Las copias de seguridad anteriores del proyecto, que guardan esos mismos datos.",
+      "keptTitle": "Qué se queda",
+      "kept1": "Tus fotos.",
+      "kept2": "Las carpetas que ya compartiste.",
+      "kept3": "Los nombres de las personas.",
+      "consequence": "Después de esto, el proyecto ya no podrá reconocer a nadie. Para volver a ordenar fotos por persona tendrías que empezar un proyecto nuevo.",
+      "irreversible": "Esto no se puede deshacer.",
+      "checkbox": "Entiendo que esto no se puede deshacer.",
+      "mustTick": "Marca la casilla para continuar.",
+      "confirm": "Borrar los datos de las caras",
+      "cancel": "No, conservar todo",
+      "working": "Borrando…",
+      "doneTitle": "Los datos de las caras se borraron",
+      "doneBody": "Lumen olvidó {{faces, number}} caras y {{photos, number}} fotos de referencia. Tus fotos, tus carpetas compartidas y los nombres de las personas no se tocaron.",
+      "close": "Cerrar"
     }
   }
 }

@@ -151,7 +151,11 @@ impl ProgressSink for ProcessSink {
     fn emit(&self, event: ProgressEvent) {
         match event {
             ProgressEvent::Started { total } => {
-                self.total.store(total, Ordering::SeqCst);
+                // A run started again after a stuck one counts on from what was already done.
+                self.total.store(
+                    self.processed.load(Ordering::SeqCst) + total,
+                    Ordering::SeqCst,
+                );
                 if let Ok(mut c) = self.clock.lock() {
                     c.started = Some(Instant::now());
                 }
@@ -188,8 +192,7 @@ impl ProgressSink for ProcessSink {
                 }
             }
             ProgressEvent::Finished { .. } => self.send(true),
-            // Reported by the runner for the log; the window learns about these through the
-            // photos left pending / failed, not through a message of their own.
+            // Handled by the job, which knows the folders and whether the engine is stuck.
             ProgressEvent::RootUnavailable { .. } | ProgressEvent::WatchdogFired { .. } => {}
         }
     }

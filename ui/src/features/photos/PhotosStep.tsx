@@ -83,6 +83,8 @@ export function PhotosStep({ summary, onGoToPeople, onNext }: PhotosStepProps) {
       progress={job.process}
       engine={job.engine}
       fellBack={job.fellBack}
+      unreachable={job.unreachable}
+      backupWarning={job.backupWarning}
       processResult={job.processResult}
       error={commandError ?? jobError}
       onGoToPeople={onGoToPeople}

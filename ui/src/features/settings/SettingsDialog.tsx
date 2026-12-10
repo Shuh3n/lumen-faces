@@ -9,6 +9,7 @@ import { type Language, LANGUAGES } from "../../i18n/language";
 import { useProjectSummary } from "../../state/queries";
 import { useSettingsStore } from "../../state/settings-store";
 import { CalibrationCard } from "../calibration/CalibrationCard";
+import { HelpSection, PrivacySection } from "./PrivacyAndHelp";
 
 const ENGINES: readonly EnginePreference[] = ["auto", "dml", "cpu"];
 
@@ -34,6 +35,14 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               ))}
             </RadioGroup>
           </fieldset>
+
+          {/* Plain sight, not under Advanced: only meaningful with a project open. */}
+          {projectOpen && (
+            <>
+              <PrivacySection />
+              <HelpSection />
+            </>
+          )}
 
           <Collapsible>
             <CollapsibleTrigger className="-ml-2 text-lg">{t("settings.advanced")}</CollapsibleTrigger>

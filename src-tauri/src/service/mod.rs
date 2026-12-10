@@ -10,24 +10,27 @@ pub mod error;
 pub mod events;
 mod export;
 mod jobs;
+pub mod lifecycle;
 pub mod models;
 pub mod opener;
+mod privacy;
 pub mod progress;
 pub mod recent;
 mod review;
+mod support;
 pub mod thumbs;
 pub mod types;
 
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use lumen_core::disk::DiskSpace;
 use lumen_core::ids::RootId;
 use lumen_core::ports::ProjectStore;
 use lumen_core::processing::{RunControl, RunState};
@@ -42,7 +45,7 @@ pub use events::{AppEvent, EventSink};
 pub use opener::{FolderOpener, NoOpener};
 pub use types::{
     EngineInfo, EngineOptions, EnginePreference, JobKind, MatchSummary, ProjectSummary,
-    RecentProject, RecognizerChoice, RootInfo, RunStateDto,
+    RecentProject, RecognizerChoice, RecoveryNotice, RootInfo, RunStateDto,
 };
 
 use events::{ExportState, JobError, ProcessState};
@@ -57,6 +60,8 @@ pub struct Settings {
     pub shutdown_grace: Duration,
     /// Minimum gap between two progress events.
     pub progress_interval: Duration,
+    /// How long one photo may take before the watchdog gives up on it (`None`: never).
+    pub photo_timeout: Option<Duration>,
 }
 
 impl Default for Settings {
@@ -65,8 +70,18 @@ impl Default for Settings {
             backup_interval: Duration::from_secs(10 * 60),
             shutdown_grace: Duration::from_secs(5),
             progress_interval: progress::PROGRESS_INTERVAL,
+            photo_timeout: Some(lumen_core::processing::DEFAULT_PHOTO_TIMEOUT),
         }
     }
+}
+
+/// What a support report says about the app itself.
+#[derive(Clone, Debug, Default)]
+pub struct AppInfo {
+    /// Application version.
+    pub version: String,
+    /// Operating system and architecture, in one short line.
+    pub os: String,
 }
 
 /// What the service needs from the outside world.
@@ -76,6 +91,10 @@ pub struct Deps {
     pub keep_awake: Arc<dyn KeepAwake>,
     /// Shows the export folder in the file manager.
     pub opener: Arc<dyn FolderOpener>,
+    /// Free space of a drive, for the safety copies.
+    pub disk: Arc<dyn DiskSpace>,
+    /// Version and system, for the support report.
+    pub app: AppInfo,
     /// The recent-projects JSON file.
     pub recent_file: PathBuf,
     pub settings: Settings,
@@ -95,6 +114,10 @@ struct Job {
 struct State {
     project: Option<Arc<Project>>,
     job: Option<Job>,
+    /// The project was repaired when it opened; kept until the person has seen the notice.
+    recovery: Option<RecoveryNotice>,
+    /// The last engine a run used, for the support report once the run is over.
+    last_engine: Option<EngineInfo>,
 }
 
 pub(crate) struct Inner {
@@ -103,8 +126,6 @@ pub(crate) struct Inner {
     state: Mutex<State>,
     /// Signalled whenever the running job ends.
     idle: Condvar,
-    /// Photo of every face the UI has been shown, so a face thumbnail can be found.
-    faces: Mutex<HashMap<i64, i64>>,
     /// Keeps a burst of thumbnail requests from decoding dozens of photos at once.
     thumb_gate: thumbs::Gate,
 }
@@ -146,10 +167,6 @@ impl Inner {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn faces(&self) -> MutexGuard<'_, HashMap<i64, i64>> {
-        self.faces.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     pub(crate) fn emit(&self, event: AppEvent) {
         self.deps.sink.emit(event);
     }
@@ -184,7 +201,9 @@ impl Inner {
     }
 
     pub(crate) fn mark_engine_ready(&self, info: EngineInfo) {
-        if let Some(job) = self.lock().job.as_mut() {
+        let mut st = self.lock();
+        st.last_engine = Some(info.clone());
+        if let Some(job) = st.job.as_mut() {
             job.engine_ready = true;
             job.engine = Some(info);
         }
@@ -192,11 +211,14 @@ impl Inner {
 
     /// The graphics card was given up on: the run continues on the processor.
     pub(crate) fn mark_engine_fallback(&self, reason: &str) {
-        if let Some(job) = self.lock().job.as_mut()
+        let mut st = self.lock();
+        if let Some(job) = st.job.as_mut()
             && let Some(engine) = job.engine.as_mut()
         {
             engine.target = "cpu".to_owned();
             engine.fallback_reason = Some(reason.to_owned());
+            let updated = engine.clone();
+            st.last_engine = Some(updated);
         }
     }
 
@@ -234,7 +256,6 @@ impl AppService {
                 recent,
                 state: Mutex::new(State::default()),
                 idle: Condvar::new(),
-                faces: Mutex::new(HashMap::new()),
                 thumb_gate: thumbs::Gate::new(),
             }),
         }
@@ -264,10 +285,12 @@ impl AppService {
         self.inner
             .recent
             .touch(project.dir(), &project_name(project.dir()), now_secs());
-        let summary = summarize(&project)?;
-        // Face ids of the previous project mean nothing here.
-        self.inner.faces().clear();
-        self.inner.lock().project = Some(project);
+        let recovery = project.recovery().map(support::notice_of);
+        let summary = summarize(&project, recovery)?;
+        let mut st = self.inner.lock();
+        st.project = Some(project);
+        st.recovery = recovery;
+        st.last_engine = None;
         Ok(summary)
     }
 
@@ -285,12 +308,9 @@ impl AppService {
         {
             return Err(AppError::busy());
         }
-        let project = self.inner.lock().project.take();
-        self.inner.faces().clear();
-        if let Some(project) = project
-            && let Err(e) = project.store().backup_now()
-        {
-            eprintln!("lumen: backup on close failed: {e}");
+        let project = self.take_project();
+        if let Some(project) = project {
+            self.backup_quietly(&project, "close");
         }
         Ok(())
     }
@@ -303,11 +323,23 @@ impl AppService {
         let _ = self
             .inner
             .wait_idle(self.inner.deps.settings.shutdown_grace);
-        let project = self.inner.lock().project.take();
-        if let Some(project) = project
-            && let Err(e) = project.store().backup_now()
-        {
-            eprintln!("lumen: backup on shutdown failed: {e}");
+        if let Some(project) = self.take_project() {
+            self.backup_quietly(&project, "shutdown");
+        }
+    }
+
+    /// Lets go of the open project (and of what was remembered about it).
+    fn take_project(&self) -> Option<Arc<Project>> {
+        let mut st = self.inner.lock();
+        st.recovery = None;
+        st.project.take()
+    }
+
+    /// A safety copy that may fail (no room, drive gone) without anybody being told: the data
+    /// is crash-consistent either way.
+    fn backup_quietly(&self, project: &Project, when: &str) {
+        if let Err(e) = project.store().backup_now_with(&*self.inner.deps.disk) {
+            eprintln!("lumen: backup on {when} failed: {e}");
         }
     }
 
@@ -319,7 +351,8 @@ impl AppService {
     /// Counts and settings of the open project.
     pub fn project_summary(&self) -> Result<ProjectSummary, AppError> {
         let project = self.project()?;
-        summarize(&project)
+        let recovery = self.inner.lock().recovery;
+        summarize(&project, recovery)
     }
 
     fn project(&self) -> Result<Arc<Project>, AppError> {
@@ -572,7 +605,10 @@ impl AppService {
     }
 }
 
-fn summarize(project: &Project) -> Result<ProjectSummary, AppError> {
+fn summarize(
+    project: &Project,
+    recovery: Option<RecoveryNotice>,
+) -> Result<ProjectSummary, AppError> {
     let store = project.store();
     Ok(ProjectSummary {
         name: project_name(project.dir()),
@@ -582,6 +618,7 @@ fn summarize(project: &Project) -> Result<ProjectSummary, AppError> {
         decisions: store.decision_counts()?.into(),
         active_model: store.active_model()?,
         roots: store.roots()?.into_iter().map(root_info).collect(),
+        recovery,
     })
 }
 

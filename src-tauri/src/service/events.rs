@@ -31,6 +31,10 @@ pub struct ScanFinished {
     pub unreadable: usize,
     /// Labels of the photo folders that were not available (unplugged drive...).
     pub unavailable_roots: Vec<String>,
+    /// Files that are a copy of another one in the project: counted once.
+    pub duplicates: usize,
+    /// Photos already processed whose file is no longer in its folder.
+    pub stale: usize,
 }
 
 /// `enroll-progress`
@@ -131,6 +135,25 @@ pub struct EngineFallback {
     pub reason: String,
 }
 
+/// `root-unavailable`: a photo folder could not be reached during the run (unplugged drive).
+/// Its photos stay waiting; nothing is lost. Sent once per folder per run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RootUnavailable {
+    pub root_id: i64,
+    pub path: String,
+    pub label: String,
+}
+
+/// `backup-warning`: the safety copy of the project could not be made (disk full...).
+/// Sent once per run; the work itself carries on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupWarning {
+    /// `no_space` or `files`.
+    pub code: String,
+}
+
 /// `process-finished`
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -138,6 +161,18 @@ pub struct ProcessFinished {
     pub counts: PhotoCounts,
     /// True when it was stopped before every photo was done.
     pub stopped_early: bool,
+    /// Photo folders that could not be reached, with the photos that wait for them.
+    pub waiting: Vec<WaitingRoot>,
+}
+
+/// Photos waiting for a drive to be connected.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingRoot {
+    pub root_id: i64,
+    pub label: String,
+    pub path: String,
+    pub photos: usize,
 }
 
 /// `export-progress`, at most 10 per second.
@@ -199,6 +234,8 @@ pub enum AppEvent {
     ExportState(ExportState),
     ExportFinished(ExportFinished),
     JobError(JobError),
+    RootUnavailable(RootUnavailable),
+    BackupWarning(BackupWarning),
 }
 
 /// Receives the service's events. The Tauri adapter forwards them to the window;

@@ -1,8 +1,8 @@
 //! Thumbnails for the review screens, served to the window through the `lumen-thumb` custom
 //! protocol. No Tauri types here: the protocol handler only turns a path into a response.
 //!
-//! A face is looked up through the photo it was listed with (`remember_faces`), because the
-//! store finds faces by photo. A face nobody listed yet is simply "not found".
+//! A face is found through the store (`SqliteStore::face`), so nothing has to be listed first and
+//! nothing is kept in memory. An unknown face is simply "not found".
 //! Image bytes are never logged.
 
 use std::sync::{Condvar, Mutex, PoisonError};
@@ -110,11 +110,6 @@ impl Drop for GateGuard<'_> {
 }
 
 impl AppService {
-    /// Remembers which photo each listed face belongs to, so its thumbnail can be made.
-    pub(crate) fn remember_faces(&self, faces: Vec<(i64, i64)>) {
-        self.inner.faces().extend(faces);
-    }
-
     /// The thumbnail, from the project's cache or made (and cached) now.
     pub fn thumbnail(&self, kind: ThumbKind) -> Result<Vec<u8>, ThumbMiss> {
         let project = self.project().map_err(|_| ThumbMiss::NotFound)?;
@@ -123,12 +118,20 @@ impl AppService {
         let cache = ThumbCache::new(project.dir().join("cache").join("thumbs"));
         let failed = |_| ThumbMiss::Failed;
 
-        let photo_id = match kind {
-            ThumbKind::Photo(id) => PhotoId(id),
-            ThumbKind::Face(id) => {
-                let known = self.inner.faces().get(&id).copied();
-                PhotoId(known.ok_or(ThumbMiss::NotFound)?)
-            }
+        // A face knows its photo, where it sits in it and how many faces precede it.
+        let face_ref = match kind {
+            ThumbKind::Photo(_) => None,
+            ThumbKind::Face(id) => Some(
+                store
+                    .face(FaceId(id))
+                    .map_err(failed)?
+                    .ok_or(ThumbMiss::NotFound)?,
+            ),
+        };
+        let photo_id = match (kind, &face_ref) {
+            (ThumbKind::Photo(id), _) => PhotoId(id),
+            (ThumbKind::Face(_), Some(face)) => face.photo_id,
+            (ThumbKind::Face(_), None) => return Err(ThumbMiss::NotFound),
         };
         let photo = store
             .photo(photo_id)
@@ -144,20 +147,14 @@ impl AppService {
                 .map_err(|e| lumen_engine::thumbs::ThumbError::Io(e.to_string()))
         };
 
-        let made = match kind {
-            ThumbKind::Photo(_) => cache.photo_or_create(&photo.content_key, || {
+        let made = match face_ref {
+            None => cache.photo_or_create(&photo.content_key, || {
                 photo_thumbnail(&decode()?, PHOTO_THUMB_LONG_SIDE)
             }),
-            ThumbKind::Face(face) => {
-                let faces = store.faces_of_photo(photo_id).map_err(failed)?;
-                let index = faces
-                    .iter()
-                    .position(|f| f.id == FaceId(face))
-                    .ok_or(ThumbMiss::NotFound)?;
-                let bbox = faces[index].face.detection.bbox;
-                let index = u32::try_from(index).map_err(|_| ThumbMiss::NotFound)?;
+            Some(face) => {
+                let index = u32::try_from(face.index_in_photo).map_err(|_| ThumbMiss::NotFound)?;
                 cache.face_or_create(&photo.content_key, index, || {
-                    face_thumbnail(&decode()?, &bbox, FACE_THUMB_SIZE)
+                    face_thumbnail(&decode()?, &face.bbox, FACE_THUMB_SIZE)
                 })
             }
         };

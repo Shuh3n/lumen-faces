@@ -4,6 +4,14 @@
 // see the dynamic import in main.tsx.
 //
 // Error injection: open the page with `?mock=enroll-error,scan-error,process-error,match-error`.
+// Hardening states (M5), also as `?mock=` flags:
+//   recovery         the project opens "repaired from a backup" (notice until dismissed)
+//   drive            a second photo folder is unplugged: photos wait for it after the run
+//   stuck            the run falls back to the processor because the engine got stuck
+//   diskfull         the safety copy cannot be saved during the run (one calm warning)
+//   notes            the scan reports repeated photos and photos that left their folder
+//   purge-error      "Delete the face data" fails
+//   report-error     "Save a report" fails
 import type { Event } from "@tauri-apps/api/event";
 
 import {
@@ -18,6 +26,9 @@ import {
   type ExportOptionsDto,
   type ExportProgress,
   type LastExportDto,
+  type BackupWarning,
+  type RootUnavailable,
+  type WaitingRoot,
   installBackend,
   type JobError,
   type JobKind,
@@ -64,6 +75,8 @@ const bus = {
   engineReady: channel<{ target: string; fallbackReason?: string | null }>("engine-ready"),
   engineFallback: channel<{ reason: string }>("engine-fallback"),
   jobError: channel<JobError>("job-error"),
+  rootUnavailable: channel<RootUnavailable>("root-unavailable"),
+  backupWarning: channel<BackupWarning>("backup-warning"),
   exportProgress: channel<ExportProgress>("export-progress"),
   exportState: channel<{ state: RunStateDto }>("export-state"),
   exportFinished: channel<ExportFinished>("export-finished"),
@@ -80,6 +93,8 @@ const events: Events = {
   engineReady: { listen: bus.engineReady.listen },
   engineFallback: { listen: bus.engineFallback.listen },
   jobError: { listen: bus.jobError.listen },
+  rootUnavailable: { listen: bus.rootUnavailable.listen },
+  backupWarning: { listen: bus.backupWarning.listen },
   exportProgress: { listen: bus.exportProgress.listen },
   exportState: { listen: bus.exportState.listen },
   exportFinished: { listen: bus.exportFinished.listen },
@@ -114,6 +129,10 @@ interface MockState {
   usingCpu: boolean;
   timers: Array<ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>>;
   rootsAdded: number;
+  /** The project was repaired when it opened and the person has not seen the notice yet. */
+  recovery: boolean;
+  /** Photos that wait for the unplugged drive (flag `drive`). */
+  waiting: number;
 }
 
 const state: MockState = {
@@ -131,6 +150,8 @@ const state: MockState = {
   usingCpu: false,
   timers: [],
   rootsAdded: 0,
+  recovery: false,
+  waiting: 0,
 };
 
 const now = Math.floor(Date.now() / 1000);
@@ -166,6 +187,7 @@ function summary() {
     decisions: { ...state.decisions },
     activeModel: null,
     roots: state.roots.map((root) => ({ ...root })),
+    recovery: state.recovery ? { restoredAt: now - 3 * DAY } : null,
   };
 }
 
@@ -185,10 +207,15 @@ function resetProject(dir: string, finished: boolean) {
     failedSoFar: 0,
     usingCpu: false,
     rootsAdded: 0,
+    recovery: flags.has("recovery"),
+    waiting: 0,
   });
   if (finished) {
     state.people = 12;
     state.roots = [{ id: 1, path: "D:\\Photos\\Camp 2026", label: "Camp 2026", available: true }];
+    if (flags.has("drive")) {
+      state.roots.push({ id: 2, path: "E:\\USB drive\\Camp 2026", label: "USB drive", available: false });
+    }
     state.counts = { pending: 0, processing: 0, done: 594, failed: 3, missing: 2, unsupported: 1, total: 600 };
     state.decisions = { auto: 1412, review: 63, unknown: 91, manual: 0, rejected: 0 };
   } else {
@@ -264,6 +291,8 @@ function simulateScan(found: number, unavailable: string[]) {
       files: found,
       unreadable: 0,
       unavailableRoots: unavailable,
+      duplicates: flags.has("notes") ? 4 : 0,
+      stale: flags.has("notes") ? 2 : 0,
     });
   }, 400);
   state.timers.push(timer);
@@ -281,17 +310,38 @@ function emitProgress() {
   });
 }
 
+function waitingRoots(): WaitingRoot[] {
+  const usb = state.roots.find((root) => !root.available);
+  return state.waiting > 0 && usb ? [{ rootId: usb.id, label: usb.label, path: usb.path, photos: state.waiting }] : [];
+}
+
 function finishProcessing(stoppedEarly: boolean) {
   if (!stoppedEarly) {
-    state.counts = { pending: 0, processing: 0, done: 596, failed: 2, missing: 1, unsupported: 1, total: TOTAL_PHOTOS };
+    // With an unplugged drive, its photos stay waiting instead of being done.
+    const waiting = state.roots.some((root) => !root.available) && flags.has("drive") ? 40 : 0;
+    state.waiting = waiting;
+    state.counts = {
+      pending: waiting,
+      processing: 0,
+      done: 596 - waiting,
+      failed: 2,
+      missing: 1,
+      unsupported: 1,
+      total: TOTAL_PHOTOS,
+    };
   }
   state.runState = "idle";
   state.job = null;
   bus.processState.emit({ state: "idle" });
-  bus.processFinished.emit({ counts: { ...state.counts }, stoppedEarly });
+  bus.processFinished.emit({ counts: { ...state.counts }, stoppedEarly, waiting: stoppedEarly ? [] : waitingRoots() });
 }
 
+let unplugNoticed = false;
+let backupWarned = false;
+
 function startTicking() {
+  unplugNoticed = false;
+  backupWarned = false;
   const timer = setInterval(() => {
     if (state.runState !== "running") return;
     state.processed = Math.min(TOTAL_PHOTOS, state.processed + (state.usingCpu ? 2 : 3));
@@ -299,7 +349,16 @@ function startTicking() {
     if (state.processed >= 300 && state.failedSoFar < 2) state.failedSoFar = 2;
     if (state.processed >= 240 && !state.usingCpu) {
       state.usingCpu = true;
-      bus.engineFallback.emit({ reason: "device lost" });
+      bus.engineFallback.emit({ reason: flags.has("stuck") ? "stuck" : "device lost" });
+    }
+    if (state.processed >= 120 && flags.has("drive") && !unplugNoticed) {
+      unplugNoticed = true;
+      const usb = state.roots.find((root) => !root.available);
+      if (usb) bus.rootUnavailable.emit({ rootId: usb.id, path: usb.path, label: usb.label });
+    }
+    if (state.processed >= 200 && flags.has("diskfull") && !backupWarned) {
+      backupWarned = true;
+      bus.backupWarning.emit({ code: "no_space" });
     }
     state.counts = {
       ...state.counts,
@@ -467,6 +526,7 @@ const mockApi: Api = {
     }
     state.job = "process";
     state.runState = "starting";
+    state.waiting = 0;
     state.processed = state.counts.total - state.counts.pending;
     state.failedSoFar = 0;
     state.usingCpu = false;
@@ -578,6 +638,52 @@ const mockApi: Api = {
   async openFolder() {
     return null;
   },
+  async dismissRecoveryNotice() {
+    state.recovery = false;
+    return null;
+  },
+  async purgeBiometrics() {
+    requireProject();
+    requireFree();
+    state.job = "privacy";
+    await wait(1200);
+    state.job = null;
+    if (flags.has("purge-error")) {
+      fail("files", "Lumen could not read or write a folder. Check that the drive is connected and try again.");
+    }
+    const purged = review.purge();
+    state.decisions = { auto: 0, review: 0, unknown: 0, manual: 0, rejected: 0 };
+    return {
+      faces: Math.max(purged.faces, 1520),
+      referencePhotos: 48,
+      backupsRemoved: 3,
+      thumbnailsRemoved: 210,
+      freshBackup: true,
+    };
+  },
+  async deletePerson(personId) {
+    requireProject();
+    requireFree();
+    const known = (await review.api.peopleList()).some((person) => person.id === personId);
+    if (!known) fail("person_not_found", "That person is no longer in the project.");
+    state.job = "privacy";
+    await wait(800);
+    state.job = null;
+    const released = review.removePerson(personId);
+    state.people = Math.max(0, state.people - 1);
+    const { auto, review: toCheck, unknown } = state.decisions;
+    return {
+      referencePhotos: 4,
+      facesReleased: released.releasedFaces,
+      matching: { auto, review: toCheck, unknown },
+    };
+  },
+  async saveDiagnostics() {
+    requireProject();
+    await wait(700);
+    if (flags.has("report-error")) fail("files", "Lumen could not read or write a folder.");
+    return null;
+  },
   async runMatch() {
     requireProject();
     requireFree();
@@ -605,6 +711,10 @@ const backend: Backend = {
   pickFolder: async () => {
     await wait(250);
     return FOLDERS[pickerCalls++ % FOLDERS.length] ?? null;
+  },
+  pickSaveFile: async (_title, defaultName) => {
+    await wait(250);
+    return `C:\\Users\\Demo\\Desktop\\${defaultName}`;
   },
 };
 
