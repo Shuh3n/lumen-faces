@@ -192,6 +192,10 @@ pub struct ExportArgs {
     /// Event name printed on collages (default: the project folder name).
     #[arg(long)]
     pub event: Option<String>,
+    /// Also make the folder of faces nobody identified. Off by default: they may be people who
+    /// gave no reference photo and no consent.
+    #[arg(long)]
+    pub include_unidentified: bool,
 }
 
 #[derive(Args, Debug)]
@@ -252,6 +256,7 @@ mod tests {
         assert!(!args.folders && !args.collages && !args.zips);
         assert_eq!(args.collage_layout, LayoutArg::A4);
         assert_eq!(args.zip_max_mb, None);
+        assert!(!args.include_unidentified);
 
         let cli = Cli::try_parse_from([
             "lumen",
@@ -277,6 +282,23 @@ mod tests {
         assert_eq!(args.collage_layout, LayoutArg::Phone);
         assert_eq!(args.zip_max_mb, Some(25));
         assert_eq!(args.person.as_deref(), Some("Ana Perez"));
+    }
+
+    #[test]
+    fn export_includes_the_unidentified_folder_only_when_asked() {
+        let cli = Cli::try_parse_from([
+            "lumen",
+            "export",
+            "p",
+            "--out",
+            "o",
+            "--include-unidentified",
+        ])
+        .expect("parse");
+        let Command::Export(args) = cli.command else {
+            panic!("expected export");
+        };
+        assert!(args.include_unidentified);
     }
 
     #[test]

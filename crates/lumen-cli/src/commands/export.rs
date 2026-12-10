@@ -177,6 +177,7 @@ pub fn run(args: &ExportArgs) -> Result<ExitCode> {
         zip_max_bytes: args.zip_max_mb.map(|mb| mb * 1024 * 1024),
         person: args.person.clone(),
         event_name,
+        include_unidentified: args.include_unidentified,
     };
 
     let control = RunControl::new();
