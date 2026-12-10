@@ -23,6 +23,9 @@ jobs:
       - uses: ./.github/actions/prepare-models
       - run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Finish ort's DirectML.dll download before src-tauri/build.rs looks for it.
+      - name: Build the engine first
+        run: cargo build -p lumen-engine
       - name: Test the workspace (with the real models)
         run: cargo test --workspace --features lumen-cli/test-engine
       - name: Formatting

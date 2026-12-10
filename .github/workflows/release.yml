@@ -31,6 +31,8 @@ jobs:
       - run: corepack pnpm install --frozen-lockfile
 
       # Same checks as ci.yml, so a tag never ships untested code.
+      # Finish ort's DirectML.dll download before src-tauri/build.rs looks for it.
+      - run: cargo build -p lumen-engine
       - run: cargo test --workspace --features lumen-cli/test-engine
       - run: corepack pnpm --filter lumen-ui test
       - run: cargo deny check
