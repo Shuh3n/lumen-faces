@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, type ProjectSummary } from "../../api";
 import { AppHeader } from "../../components/app-header";
+import { Reveal } from "../../components/motion";
 import { ScreenLoading } from "../../components/screen-loading";
 import { Callout } from "../../components/ui/callout";
 import { toUserError, type UserError } from "../../lib/errors";
@@ -144,15 +145,19 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
         onOpenSettings={onOpenSettings}
       />
       <main className="mx-auto max-w-3xl space-y-4 px-4 py-8">
-        {closeError && (
-          <Callout tone="warn">
-            {closeError.code === "busy" ? t("topBar.closeBusy") : closeError.message || t("errors.generic")}
-          </Callout>
-        )}
+        <Reveal show={Boolean(closeError)}>
+          {closeError && (
+            <Callout tone="warn">
+              {closeError.code === "busy" ? t("topBar.closeBusy") : closeError.message || t("errors.generic")}
+            </Callout>
+          )}
+        </Reveal>
 
-        {summary.recovery && (
-          <RecoveryNotice restoredAt={summary.recovery.restoredAt ?? null} onDismiss={() => void dismissRecovery()} />
-        )}
+        <Reveal show={Boolean(summary.recovery)}>
+          {summary.recovery && (
+            <RecoveryNotice restoredAt={summary.recovery.restoredAt ?? null} onDismiss={() => void dismissRecovery()} />
+          )}
+        </Reveal>
 
         {STEP_ORDER.map((id, index) => (
           <StepCard

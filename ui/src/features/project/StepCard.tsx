@@ -2,6 +2,7 @@ import { Check, ChevronDown, CircleEllipsis } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Reveal } from "../../components/motion";
 import { Spinner } from "../../components/ui/spinner";
 import { cn } from "../../lib/utils";
 import type { StepStatus } from "./steps";
@@ -48,7 +49,7 @@ export function StepCard({
     <section
       aria-labelledby={`${id}-title`}
       className={cn(
-        "scroll-mt-4 rounded-lg border bg-surface shadow-card transition-colors duration-200",
+        "scroll-mt-4 rounded-lg border bg-surface shadow-card transition-interactive",
         expanded ? "border-primary" : "border-border",
       )}
     >
@@ -58,7 +59,7 @@ export function StepCard({
           aria-expanded={expanded}
           aria-controls={`${id}-panel`}
           onClick={onToggle}
-          className="flex min-h-20 w-full items-center gap-4 rounded-lg px-5 py-4 text-left sm:px-6"
+          className="flex min-h-20 w-full items-center gap-4 rounded-lg px-5 py-4 text-left transition-interactive hover:bg-primary-soft sm:px-6"
         >
           <StepMarker number={number} status={status} />
           <span className="min-w-0 flex-1">
@@ -81,15 +82,15 @@ export function StepCard({
           )}
           <ChevronDown
             aria-hidden
-            className={cn("size-6 shrink-0 text-muted transition-transform duration-200", expanded && "rotate-180")}
+            className={cn("size-6 shrink-0 text-muted transition-[rotate] duration-[var(--duration-expand)] ease-[var(--ease-emphasized)]", expanded && "rotate-180")}
           />
         </button>
       </h2>
-      {expanded && (
-        <div id={`${id}-panel`} className="animate-rise border-t border-border px-5 py-6 sm:px-6">
+      <Reveal show={expanded}>
+        <div id={`${id}-panel`} className="border-t border-border px-5 py-6 sm:px-6">
           {children}
         </div>
-      )}
+      </Reveal>
     </section>
   );
 }
@@ -99,7 +100,7 @@ function StepMarker({ number, status }: { number: number; status: StepStatus }) 
     <span
       aria-hidden
       className={cn(
-        "grid size-12 shrink-0 place-content-center rounded-full border-2 text-lg font-bold transition-colors duration-200",
+        "grid size-12 shrink-0 place-content-center rounded-full border-2 text-lg font-bold transition-interactive",
         status === "done" && "border-success bg-success text-surface",
         status === "inProgress" && "border-primary bg-primary text-on-primary",
         status === "todo" && "border-border-strong text-muted",

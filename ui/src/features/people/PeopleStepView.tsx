@@ -8,6 +8,7 @@ import { BusyNote } from "../../components/busy-note";
 import { ErrorBanner } from "../../components/error-banner";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
+import { AnimatedList, Reveal } from "../../components/motion";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../components/ui/collapsible";
 import { Progress } from "../../components/ui/progress";
 import type { UserError } from "../../lib/errors";
@@ -67,19 +68,21 @@ export function PeopleStepView({
 
       <FolderExample />
 
-      {error && (
-        <ErrorBanner
-          error={error}
-          actionLabel={error.code === "busy" ? undefined : t("errors.chooseAnotherFolder")}
-          onAction={onChoose}
-          onDismiss={onDismissError}
-        />
-      )}
+      <Reveal show={Boolean(error)}>
+        {error && (
+          <ErrorBanner
+            error={error}
+            actionLabel={error.code === "busy" ? undefined : t("errors.chooseAnotherFolder")}
+            onAction={onChoose}
+            onDismiss={onDismissError}
+          />
+        )}
+      </Reveal>
 
       {enrolling ? (
         <EnrollingBlock progress={progress} />
       ) : (
-        <div className="space-y-3">
+        <div className="animate-fade space-y-3">
           <Button
             ref={chooseRef}
             size={first ? "lg" : "default"}
@@ -91,25 +94,29 @@ export function PeopleStepView({
             <FolderOpen aria-hidden />
             {first ? t("people.choose") : t("people.chooseAgain")}
           </Button>
-          {busy && <BusyNote job={busyJob} />}
+          <Reveal show={busy}>
+            <BusyNote job={busyJob} />
+          </Reveal>
         </div>
       )}
 
-      {peopleCount > 0 && !enrolling && !results && (
+      <Reveal show={peopleCount > 0 && !enrolling && !results}>
         <p className="flex items-center gap-2 font-semibold text-success-ink">
           <UserCheck className="size-6" aria-hidden />
           {t("people.countReady", { count: peopleCount })}
         </p>
-      )}
+      </Reveal>
 
-      {results && !enrolling && <EnrollResults people={results} headingRef={summaryRef} />}
+      <Reveal show={Boolean(results) && !enrolling}>
+        {results && <EnrollResults people={results} headingRef={summaryRef} />}
+      </Reveal>
 
-      {peopleCount > 0 && !enrolling && onNext && (
+      <Reveal show={peopleCount > 0 && !enrolling && Boolean(onNext)}>
         <Button size="lg" variant="primary" onClick={onNext} className="w-full sm:w-auto">
           {t("steps.next.photos")}
           <ArrowRight aria-hidden />
         </Button>
-      )}
+      </Reveal>
     </div>
   );
 }
@@ -118,7 +125,7 @@ function EnrollingBlock({ progress }: { progress: EnrollProgress | null }) {
   const { t } = useTranslation();
   const heading = useFocusOnMount<HTMLHeadingElement>();
   return (
-    <div className="space-y-3" aria-live="polite">
+    <div className="animate-fade space-y-3" aria-live="polite">
       <h3 ref={heading} tabIndex={-1} className="text-lg font-bold">
         {t("people.enrollingTitle")}
       </h3>
@@ -152,11 +159,12 @@ function EnrollResults({ people, headingRef }: { people: EnrolledPerson[]; headi
 
       {problems.length > 0 && (
         <>
-          <ul className="divide-y divide-border rounded-md border border-border">
-            {problems.map((person) => (
-              <PersonRow key={person.name} person={person} />
-            ))}
-          </ul>
+          <AnimatedList
+            className="divide-y divide-border rounded-md border border-border"
+            items={problems}
+            keyOf={(person) => person.name}
+            renderItem={(person) => <PersonRow person={person} />}
+          />
           <p className="text-muted">{t("people.fixHowTo")}</p>
         </>
       )}
@@ -165,11 +173,12 @@ function EnrollResults({ people, headingRef }: { people: EnrolledPerson[]; headi
         <Collapsible>
           <CollapsibleTrigger className="-ml-2">{t("people.showReady", { count: ready.length })}</CollapsibleTrigger>
           <CollapsibleContent>
-            <ul className="mt-2 divide-y divide-border rounded-md border border-border">
-              {ready.map((person) => (
-                <PersonRow key={person.name} person={person} />
-              ))}
-            </ul>
+            <AnimatedList
+              className="mt-2 divide-y divide-border rounded-md border border-border"
+              items={ready}
+              keyOf={(person) => person.name}
+              renderItem={(person) => <PersonRow person={person} />}
+            />
           </CollapsibleContent>
         </Collapsible>
       )}
@@ -183,7 +192,7 @@ function PersonRow({ person }: { person: EnrolledPerson }) {
   const kinds = [...new Set(problems.map((p) => p.result))];
   const ok = person.outcome !== "noUsablePhoto";
   return (
-    <li className="space-y-2 px-4 py-3">
+    <div className="space-y-2 px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="min-w-0 flex-1 font-semibold">{displayName(person.name)}</span>
         <span
@@ -213,7 +222,7 @@ function PersonRow({ person }: { person: EnrolledPerson }) {
           ))}
         </div>
       )}
-    </li>
+    </div>
   );
 }
 
