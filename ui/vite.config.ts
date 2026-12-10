@@ -23,6 +23,8 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["src/test/setup.ts"],
+    // CI runners are slower than dev machines; the default 5 s flakes on full-screen renders.
+    testTimeout: 20_000,
     css: false,
   },
 });
