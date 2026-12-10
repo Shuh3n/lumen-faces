@@ -47,7 +47,13 @@ fn find_directml() -> Option<PathBuf> {
     std::fs::read_dir(cache.join("dfbin").join(triple))
         .ok()?
         .filter_map(|entry| {
-            let path = entry.ok()?.path().join("DirectML.dll");
+            let entry = entry.ok()?;
+            // `ort` downloads into a `tmp.*` folder and renames it when done. A build that
+            // runs in parallel must not pick up that half-finished folder.
+            if entry.file_name().to_string_lossy().starts_with("tmp.") {
+                return None;
+            }
+            let path = entry.path().join("DirectML.dll");
             let modified = path.metadata().ok()?.modified().ok()?;
             Some((modified, path))
         })
