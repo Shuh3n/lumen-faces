@@ -460,7 +460,8 @@ pub fn builder() -> Builder<tauri::Wry> {
         .disable_serde_phases()
 }
 
-/// Writes the TypeScript bindings.
+/// Writes the TypeScript bindings. Only debug builds and tests regenerate them.
+#[cfg(any(debug_assertions, test))]
 pub fn export_bindings(builder: &Builder<tauri::Wry>, path: &Path) -> Result<(), String> {
     builder
         .export(specta_typescript::Typescript::default(), path)
