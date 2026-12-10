@@ -264,6 +264,8 @@
       "giveName": "Ponerle nombre",
       "giveNameTo": "Ponerle nombre a {{label}}",
       "nameLabel": "Nombre de {{label}}",
+      "namePlaceholder": "Por ejemplo: María López",
+      "nameHelp": "Escribe un nombre para poder guardarlo.",
       "save": "Guardar nombre",
       "saving": "Guardando…",
       "unidentified_one": "Sin identificar: {{count, number}} foto",
@@ -289,10 +291,10 @@
       "dml": "Usar la tarjeta gráfica",
       "cpu": "Usar el procesador"
     },
-    "engineApplies": "Se aplica la próxima vez que presiones “Buscar personas en las fotos”.",
-    "languages": {
     "lowPower": "Mantener la computadora fluida",
     "lowPowerHelp": "Permite seguir usando la computadora mientras se procesa, pero tarda más.",
+    "engineApplies": "Se aplica la próxima vez que presiones “Buscar personas en las fotos”.",
+    "languages": {
       "es": "Español",
       "en": "English"
     },

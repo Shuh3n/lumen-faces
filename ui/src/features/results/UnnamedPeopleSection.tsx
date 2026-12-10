@@ -203,6 +203,7 @@ function NameForm({
   const [name, setName] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
+  const helpId = useId();
   const trimmed = name.trim();
 
   useEffect(() => {
@@ -225,10 +226,15 @@ function NameForm({
         type="text"
         value={name}
         maxLength={80}
+        placeholder={t("results.unnamed.namePlaceholder")}
+        aria-describedby={helpId}
         disabled={saving}
         onChange={(event) => setName(event.target.value)}
         className="min-h-11 w-full rounded-md border-2 border-border-strong bg-surface px-3 text-base text-ink"
       />
+      <p id={helpId} className="text-muted">
+        {t("results.unnamed.nameHelp")}
+      </p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={trimmed === "" || saving || disabled}>
           <Check aria-hidden />

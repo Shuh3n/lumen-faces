@@ -83,6 +83,14 @@ describe("UnnamedPeopleSection", () => {
     expect(onName).toHaveBeenCalledExactlyOnceWith(40, "Luis");
   });
 
+  it("hints at what to type and why Save is waiting", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Give a name to Person A" }));
+    const input = screen.getByRole("textbox", { name: "Name for Person A" });
+    expect(input).toHaveAttribute("placeholder", "For example: Maria Lopez");
+    expect(input).toHaveAccessibleDescription("Type a name to enable Save name.");
+  });
+
   it("does not save a blank name", async () => {
     const { onName } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Give a name to Person A" }));

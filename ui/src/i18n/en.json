@@ -264,6 +264,8 @@
       "giveName": "Give a name",
       "giveNameTo": "Give a name to {{label}}",
       "nameLabel": "Name for {{label}}",
+      "namePlaceholder": "For example: Maria Lopez",
+      "nameHelp": "Type a name to enable Save name.",
       "save": "Save name",
       "saving": "Saving…",
       "unidentified_one": "Unidentified: {{count, number}} photo",
@@ -289,10 +291,10 @@
       "dml": "Use the graphics card",
       "cpu": "Use the processor"
     },
-    "engineApplies": "Applies the next time you press “Find people in photos”.",
-    "languages": {
     "lowPower": "Keep the computer usable",
     "lowPowerHelp": "Keeps the computer usable while processing, but it is slower.",
+    "engineApplies": "Applies the next time you press “Find people in photos”.",
+    "languages": {
       "es": "Español",
       "en": "English"
     },
