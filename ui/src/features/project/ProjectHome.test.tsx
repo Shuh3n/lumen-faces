@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -42,7 +42,8 @@ describe("ProjectHome hand-off", () => {
 
     expect(screen.getByRole("button", { name: /People/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("button", { name: /Photos/ })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("heading", { name: /Photos/, level: 2 })).toHaveFocus();
+    // Focus follows the hand-off in an effect that runs after the new card renders: wait for it.
+    await waitFor(() => expect(screen.getByRole("heading", { name: /Photos/, level: 2 })).toHaveFocus());
     expect(scroll).toHaveBeenCalled();
   });
 
@@ -57,7 +58,8 @@ describe("ProjectHome hand-off", () => {
     await userEvent.click(screen.getByRole("button", { name: /Photos/ }));
     await userEvent.click(await screen.findByRole("button", { name: "First, add the people" }));
     expect(screen.getByRole("button", { name: /People/ })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("heading", { name: /People/, level: 2 })).toHaveFocus();
+    // Focus follows the hand-off in an effect that runs after the new card renders: wait for it.
+    await waitFor(() => expect(screen.getByRole("heading", { name: /People/, level: 2 })).toHaveFocus());
   });
 
   it("shows no 'To do' pill and keeps results open with a 'To check' badge while faces need a look", () => {
