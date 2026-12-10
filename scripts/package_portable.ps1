@@ -16,7 +16,10 @@ param([string]$OutDir = "dist")
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 $release = Join-Path $root "target/release"
-$exe = Join-Path $release "lumen-app.exe"
+# `mainBinaryName` in tauri.conf.json names the built exe "Lumen Faces.exe"; a plain
+# `cargo build` leaves lumen-app.exe.
+$exe = @((Join-Path $release "Lumen Faces.exe"), (Join-Path $release "lumen-app.exe")) |
+  Where-Object { Test-Path $_ } | Select-Object -First 1
 $models = @(
   "face_detection_yunet_2023mar.onnx",
   "auraface_glintr100_fp16.onnx",
@@ -26,7 +29,7 @@ $models = @(
 # DirectML.dll: the staged copy that the installer uses, else the one ort left next to the exe.
 $directml = @((Join-Path $root "src-tauri/bundle/DirectML.dll"), (Join-Path $release "DirectML.dll")) |
   Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not (Test-Path $exe)) { throw "Missing $exe. Build first: cargo build --release -p lumen-app" }
+if (-not $exe) { throw "No release exe in $release. Build first: corepack pnpm tauri build" }
 if (-not $directml) { throw "DirectML.dll not found (build lumen-engine in release mode first)" }
 foreach ($m in $models) {
   if (-not (Test-Path (Join-Path $root "models/$m"))) { throw "Missing models/$m. Run: python scripts/fetch_models.py" }
