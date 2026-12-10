@@ -36,6 +36,11 @@ applyDocumentLanguage(i18next.language);
 i18next.on("languageChanged", applyDocumentLanguage);
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Resolves once the browser has painted what React just rendered (two frames). */
+const painted = () =>
+  typeof requestAnimationFrame === "function"
+    ? new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    : wait(32);
 let switchId = 0;
 
 /**
@@ -57,7 +62,7 @@ export async function setLanguage(language: Language): Promise<void> {
   // A newer request owns the rest of the fade (and the final language).
   if (mine !== switchId) return;
   await i18next.changeLanguage(language);
-  await wait(60); // lets React paint the new text while the page is still invisible
+  await painted(); // the new text is on screen, still invisible, before the fade back in
   if (mine === switchId) root.classList.remove("lang-out");
   await wait(LANG_FADE_MS);
   if (mine === switchId) root.classList.remove("lang-fading");

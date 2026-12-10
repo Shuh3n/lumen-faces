@@ -37,7 +37,7 @@ describe("setLanguage", () => {
     expect(i18n.language).toBe("es");
     expect(root().classList.contains("lang-out")).toBe(true);
 
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(40);
     expect(root().classList.contains("lang-out")).toBe(false);
     expect(root().classList.contains("lang-fading")).toBe(true);
 

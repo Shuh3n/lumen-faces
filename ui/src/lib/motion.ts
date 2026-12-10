@@ -2,7 +2,7 @@
 export const EXIT_MS = 200;
 export const ENTER_MS = 260;
 /** Mirrors `--duration-lang`: one half of the language cross-fade. */
-export const LANG_FADE_MS = 160;
+export const LANG_FADE_MS = 110;
 
 /**
  * Whether JavaScript-driven exit animations should run. Off for people who asked for less motion,
