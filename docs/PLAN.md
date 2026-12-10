@@ -513,4 +513,10 @@ Pushing a tag `vX.Y.Z` triggers GitHub Actions on `windows-latest`. It runs all 
 
 ## Next step
 
-Start **M0**: scaffold the Cargo workspace and the spike CLI, then measure DirectML vs CPU on the RX 6500 XT.
+M0–M6 are done in code (M7, the download site, lives in a separate repo). What remains needs people, not code:
+
+1. Push, then tag `v0.1.0` to run the release workflow for real (see `docs/RELEASING.md`).
+2. Apply to SignPath Foundation; ask about shipping `DirectML.dll` (Microsoft license).
+3. M6 acceptance: install on an Intel iGPU laptop, an NVIDIA PC and a CPU-only PC; a non-technical tester installs it unaided.
+4. Run the manual-only checks listed in "M2–M5 results".
+5. Calibrate thresholds on a real event: enroll 3–5 reference photos per person (two were enough for zero wrong assignments, but missed tilted or covered faces).
