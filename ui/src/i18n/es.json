@@ -272,6 +272,7 @@
   },
   "settings": {
     "title": "Ajustes",
+    "version": "Versión {{version}}",
     "language": "Idioma",
     "advanced": "Opciones avanzadas",
     "advancedHint": "Aquí todo ya está listo para ti.",

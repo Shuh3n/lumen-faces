@@ -9,6 +9,7 @@ import { type Language, LANGUAGES } from "../../i18n/language";
 import { useProjectSummary } from "../../state/queries";
 import { useSettingsStore } from "../../state/settings-store";
 import { CalibrationCard } from "../calibration/CalibrationCard";
+import { AppVersion } from "./AppVersion";
 import { HelpSection, PrivacySection } from "./PrivacyAndHelp";
 
 const ENGINES: readonly EnginePreference[] = ["auto", "dml", "cpu"];
@@ -66,6 +67,8 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               {projectOpen && <CalibrationCard />}
             </CollapsibleContent>
           </Collapsible>
+
+          <AppVersion />
         </div>
       </DialogContent>
     </Dialog>

@@ -272,6 +272,7 @@
   },
   "settings": {
     "title": "Settings",
+    "version": "Version {{version}}",
     "language": "Language",
     "advanced": "Advanced options",
     "advancedHint": "Everything here is already set up for you.",
