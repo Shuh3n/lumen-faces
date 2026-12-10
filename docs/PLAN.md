@@ -25,7 +25,7 @@ Lumen Faces is an offline Windows desktop app that sorts event photos by person.
 | Scan folders of JPEG/PNG photos | HEIC, RAW, video (flagged as unsupported) |
 | Auto-match + human review queue | Cloud sync, accounts, multi-user editing |
 | Export per person: folder, collage, zip | Sending via WhatsApp / email (manual for now) |
-| 100% offline, models bundled | Auto-updater |
+| Offline by default, models bundled; optional consent-based update check (notice only) | Auto-updater (downloading or installing by itself) |
 | One-click setup `.exe` + download website (Astro) | Microsoft Store / winget listing |
 | UI in Spanish and English | Other languages (i18n-ready, added later) |
 
@@ -210,7 +210,7 @@ Golden rule: **the database is the source of truth, never memory.** The UI is a 
 | Schema upgrade | Versioned, transactional migrations; automatic backup before migrating. | Nothing |
 | Model change | `model_id` stored per face; a mismatch triggers re-embedding. | Nothing (recomputed) |
 | Wrong manual decision | `assignment_history` + undo (Ctrl+Z in review). | Nothing |
-| No internet | Irrelevant: no network calls at all, and a strict CSP blocks remote origins. | N/A |
+| No internet | Irrelevant: the app works offline, the only network request is the optional update check (fails silently), and a strict CSP blocks remote origins. | N/A |
 
 ---
 
@@ -267,7 +267,7 @@ Screens map to the 3-step flow: People = step 1; Library = step 2; Review, Galle
 
 ## 9. Privacy
 
-- All data stays in the project folder. The app makes zero network calls.
+- All data stays in the project folder. The app is offline by default: its only network request is an optional update check, made only after the user agrees (asked once on first launch, switchable in Settings). It reads the latest release version and notes from GitHub in Rust (the webview and its CSP stay closed to the network) and sends no photos or personal data. The update button opens the fixed download page in the browser.
 - **Purge biometric data** deletes embeddings, enrollment samples, and face crops, and keeps the exports. Run it after the event.
 - On project creation, a checklist reminds organizers that consent must cover **face recognition**, not only photography, and, for minors, must come from parents or guardians.
 - Never ship test fixtures with real attendees' faces. Use team members who consent.
@@ -439,7 +439,7 @@ Packaging is done in code and was proven locally on one machine; the multi-machi
 | Portable zip | Secondary option for USB sharing: `LumenFaces-portable.zip` (exe + DLLs + models). Not the default, because zips confuse non-technical users |
 | Why not a self-contained portable exe | ONNX Runtime, DirectML, and the models must exist as files. Embedding and self-extracting them adds complexity and triggers antivirus heuristics. The installer *is* the one file the user handles |
 | Uninstall | Standard Windows "Apps" uninstall. Projects and photos are never touched |
-| Updates | No auto-updater (offline by design). The site always serves the latest version; the app shows its version in Settings |
+| Updates | No auto-updater: the app never downloads or installs anything. It shows its version in Settings and, only if the user agreed, checks GitHub for a newer release and shows a notice whose button opens the download page. The site always serves the latest version |
 | Requirements | Windows 10/11 64-bit, 8 GB RAM recommended, ~1 GB free disk plus space for exports |
 
 ### Code signing (the biggest UX risk for this audience)

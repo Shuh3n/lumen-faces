@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="Lumen Faces: find everyone in your event photos, privately, on your own PC. 100% offline, no AI training, open source." width="100%">
+  <img src="docs/assets/banner.svg" alt="Lumen Faces: find everyone in your event photos, privately, on your own PC. Offline by default, no AI training, open source." width="100%">
 </p>
 
 # Lumen Faces
@@ -14,7 +14,7 @@ Enroll each attendee with a few reference photos. Lumen Faces finds them in ever
 
 ## Highlights
 
-- **100% offline.** No accounts, no cloud, no network calls.
+- **Offline by default.** No accounts, no cloud. The only connection Lumen Faces can make is an optional update check, and only if you say yes: it contacts GitHub just to read the latest version number and release notes, and sends no photos or personal data. You can turn it off in Settings.
 - **One-click install.** A single `setup.exe` for Windows 10/11, no admin rights needed.
 - **Uses your GPU when it can.** AMD, Intel, or NVIDIA through DirectML, with automatic CPU fallback.
 - **Never loses progress.** Pause, close, crash, or power loss: it resumes where it left off.

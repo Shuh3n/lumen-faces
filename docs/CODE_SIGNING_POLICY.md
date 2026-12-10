@@ -30,7 +30,7 @@ Signing approval is limited to the repository owners. Every maintainer with writ
 
 ## What the signed software does
 
-Lumen Faces is offline software. It makes no network connections and does not send any data anywhere; see the [privacy notes in the README](../README.md#privacy). Its third-party components are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), and only open-source licenses are accepted for dependencies (enforced in CI by `cargo deny`). The one exception is Microsoft's redistributable `DirectML.dll`, an operating-system-level component used for GPU acceleration.
+Lumen Faces is offline software. By default it makes no network connections. The one exception is an optional check for new versions, which only runs if the user agrees (it asks on first launch and can be turned off in Settings): it reads the latest version number and release notes from GitHub and sends no photos, faces or other personal data. See the [privacy notes in the README](../README.md#privacy). Its third-party components are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), and only open-source licenses are accepted for dependencies (enforced in CI by `cargo deny`). The one exception is Microsoft's redistributable `DirectML.dll`, an operating-system-level component used for GPU acceleration.
 
 ## Privacy policy
 

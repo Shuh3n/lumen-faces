@@ -22,7 +22,7 @@ This document explains what Lumen Faces is, what it is for, how it works, and wh
 
 Lumen Faces is a free, open-source program for Windows 10 and 11 computers. It helps an organization sort the photos of an event by person: the organizer loads a few reference photos of each participant, the program looks for that person in all the event photos, and it prepares one folder, collage or zip file per person to share.
 
-It runs entirely on the organizer's computer: offline, with no accounts and no cloud services.
+It runs entirely on the organizer's computer: offline by default, with no accounts and no cloud services. The only connection it can make is an optional check for new versions, which only happens if the person agrees (see [4.1](#41-offline-no-accounts-no-telemetry)).
 
 ## 2. Who it is for and the typical camp workflow
 
@@ -78,10 +78,10 @@ If the computer has a compatible graphics card, the program uses it (DirectML); 
 
 What was verified in the code:
 
-- The window's Content Security Policy (CSP) in `src-tauri/tauri.conf.json` blocks every connection to external sites: it only allows internal communication between the interface and the program. The window permissions (`src-tauri/capabilities/default.json`) include only internal communication, the folder picker and the save dialog; there is no network permission and no free file-system access.
-- The dependencies of the running program include no HTTP or network client. A download library (`ureq`) appears only as a build tool of the engine, used by people who build the program from source, not when it runs.
+- The window's Content Security Policy (CSP) in `src-tauri/tauri.conf.json` blocks every connection to external sites from the window: it only allows internal communication between the interface and the program. The window permissions (`src-tauri/capabilities/default.json`) include only internal communication, the folder picker and the save dialog; there is no network permission and no free file-system access.
+- The only network request the running program can make is the optional update check. The first time the program opens it asks whether it may check for new versions; nothing is requested until the answer is yes, and it can be changed at any time in Settings. The request is made by the program itself (not by the window), is a single read of GitHub's latest-release information (the version number and the release notes), and sends no photos, faces, names, paths or project data. If it fails for any reason (no internet, timeout), nothing is shown. Its code is in `src-tauri/src/service/update.rs`.
 - The ONNX Runtime engine is started with telemetry disabled (`with_telemetry(false)`).
-- There is no automatic updater, no accounts and no analytics.
+- There is no automatic updater: the program never downloads or installs anything by itself. When a newer version exists it only says so, and its button opens the download page in your browser. There are no accounts and no analytics.
 - The optional help report (Settings, Help) is saved as a zip file that the person sends on their own; it contains counts, versions and error reasons, and no photos, names, paths or faces.
 
 What the program **cannot guarantee** is the internal behavior of closed-source Microsoft components such as `DirectML.dll` and the Windows WebView2 component. The DirectML license, included in the repository, states in general terms that Microsoft software "may" collect data and refers to Microsoft's documentation. No call in Lumen Faces' code sends data, and there is no evidence that they do so in this use, but they cannot be audited. If you need an extra guarantee, use the program on a computer with no internet connection, or block its network access with Windows Firewall.
@@ -208,7 +208,7 @@ This document is not legal advice. Consult a lawyer.
 ## 8. FAQ
 
 **Do you upload my face to the internet?**
-No. The program has no feature that sends photos or data over the internet, and its window blocks external connections. It works offline. See [4.1](#41-offline-no-accounts-no-telemetry) for the limits of what can be verified about Microsoft components.
+No. The program has no feature that sends photos or data over the internet, and its window blocks external connections. It works offline. The only connection it can make is an optional check for new versions (only if you agree, and you can turn it off in Settings): it reads the latest version number and release notes from GitHub and sends nothing about you or your photos. See [4.1](#41-offline-no-accounts-no-telemetry) for the limits of what can be verified about Microsoft components.
 
 **Do you train an AI with my photos?**
 No. The models come already trained and the program only runs them. It has no training code and, besides, the data does not leave the computer.

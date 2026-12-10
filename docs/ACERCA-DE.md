@@ -22,7 +22,7 @@ Este documento explica qué es Lumen Faces, para qué sirve, cómo funciona y qu
 
 Lumen Faces es un programa gratuito y de código abierto para computadores con Windows 10 u 11. Ayuda a una organización a ordenar las fotos de un evento por persona: quien organiza carga unas pocas fotos de referencia de cada participante, el programa busca a esa persona en todas las fotos del evento y prepara una carpeta, un collage o un archivo zip por persona para compartir.
 
-Funciona completamente en el computador del organizador, sin conexión a internet, sin cuentas y sin servicios en la nube.
+Funciona completamente en el computador del organizador, sin conexión a internet por defecto, sin cuentas y sin servicios en la nube. La única conexión que puede hacer es una búsqueda opcional de nuevas versiones, que solo ocurre si la persona lo acepta (ver [4.1](#41-sin-conexión-sin-cuentas-sin-telemetría)).
 
 ## 2. Para quién es y cómo se usa en un campamento
 
@@ -78,10 +78,10 @@ Si el computador tiene tarjeta gráfica compatible, el programa la usa (DirectML
 
 Esto es lo que se verificó en el código:
 
-- La política de seguridad de la ventana (CSP) en `src-tauri/tauri.conf.json` bloquea toda conexión a sitios externos: solo permite la comunicación interna entre la interfaz y el programa. Los permisos de la ventana (`src-tauri/capabilities/default.json`) incluyen únicamente la comunicación interna, el selector de carpetas y el diálogo de guardar; no hay permiso de red ni de acceso libre a archivos.
-- Las dependencias del programa que se ejecuta no incluyen ningún cliente HTTP ni de red. Una biblioteca de descarga (`ureq`) aparece solo como herramienta de compilación del motor, usada por quienes construyen el programa desde el código fuente, no cuando se ejecuta.
+- La política de seguridad de la ventana (CSP) en `src-tauri/tauri.conf.json` bloquea toda conexión de la ventana a sitios externos: solo permite la comunicación interna entre la interfaz y el programa. Los permisos de la ventana (`src-tauri/capabilities/default.json`) incluyen únicamente la comunicación interna, el selector de carpetas y el diálogo de guardar; no hay permiso de red ni de acceso libre a archivos.
+- La única petición de red que puede hacer el programa en funcionamiento es la búsqueda opcional de nuevas versiones. La primera vez que se abre, el programa pregunta si puede buscar nuevas versiones; no se pide nada hasta que la respuesta sea sí, y se puede cambiar en cualquier momento en Configuración. La petición la hace el propio programa (no la ventana), es una sola lectura de la información de la última versión publicada en GitHub (el número de versión y las notas) y no envía fotos, caras, nombres, rutas ni datos del proyecto. Si falla por cualquier motivo (sin internet, tiempo agotado), no se muestra nada. Su código está en `src-tauri/src/service/update.rs`.
 - El motor de ONNX Runtime se inicia con la telemetría desactivada (`with_telemetry(false)`).
-- No hay actualizador automático, ni cuentas, ni analítica.
+- No hay actualizador automático: el programa nunca descarga ni instala nada por sí solo. Cuando existe una versión más reciente solo lo avisa, y su botón abre la página de descarga en el navegador. No hay cuentas ni analítica.
 - El informe de ayuda opcional (Configuración → Ayuda) se guarda como un archivo zip que la persona envía por su cuenta; contiene conteos, versiones y razones de error, y no fotos, nombres, rutas ni caras.
 
 Lo que el programa **no puede garantizar** es el comportamiento interno de componentes de Microsoft que no son de código abierto, como `DirectML.dll` y el componente WebView2 de Windows. La licencia de DirectML, incluida en el repositorio, indica en general que el software de Microsoft "puede" recopilar datos y remite a la documentación de Microsoft. No se encontró en el código de Lumen Faces ninguna llamada que envíe datos, y no se tiene evidencia de que lo hagan en este uso, pero no es posible auditarlos. Si se requiere una garantía adicional, se recomienda usar el programa en un computador sin conexión a internet, o bloquear su acceso a la red con el Firewall de Windows.
@@ -208,7 +208,7 @@ Este documento no es asesoría jurídica. Consulte a un abogado.
 ## 8. Preguntas frecuentes
 
 **¿Suben mi cara a internet?**
-No. El programa no tiene ninguna función que envíe fotos o datos por internet, y su ventana tiene bloqueadas las conexiones externas. Funciona sin conexión. Ver [4.1](#41-sin-conexión-sin-cuentas-sin-telemetría) para los límites de lo verificable sobre componentes de Microsoft.
+No. El programa no tiene ninguna función que envíe fotos o datos por internet, y su ventana tiene bloqueadas las conexiones externas. Funciona sin conexión. La única conexión que puede hacer es una búsqueda opcional de nuevas versiones (solo si usted lo acepta, y se puede desactivar en Configuración): lee de GitHub el número de la última versión y sus notas, y no envía nada sobre usted ni sus fotos. Ver [4.1](#41-sin-conexión-sin-cuentas-sin-telemetría) para los límites de lo verificable sobre componentes de Microsoft.
 
 **¿Entrenan una IA con mis fotos?**
 No. Los modelos ya vienen entrenados y el programa solo los ejecuta. No tiene código de entrenamiento y, además, los datos no salen del computador.

@@ -25,7 +25,7 @@ Asset files live in [`docs/assets/`](assets/):
 
 | Pillar | What it means | Proof we can point to (from [ABOUT.md](ABOUT.md)) |
 |---|---|---|
-| **Privacy** | Everything happens on the organizer's computer. | Offline, no accounts, no cloud, no analytics. The window blocks external connections. Models come pretrained; there is no training code. |
+| **Privacy** | Everything happens on the organizer's computer. | Offline by default, no accounts, no cloud, no analytics. The window blocks external connections; the only connection is an optional, consent-based update check that sends no photos or personal data. Models come pretrained; there is no training code. |
 | **Care for people and families** | Faces are sensitive. A person, not the program, has the last word on doubtful matches. | Human review of doubtful cases; written consent is part of the recommended workflow; the face data can be deleted. |
 | **Simplicity** | Volunteers with no technical background can use it. | Three steps (People, Photos, Results) plus sharing; no jargon. |
 
@@ -95,7 +95,7 @@ Reuse this block as is (site, README, flyers). Every statement is backed by [ABO
 **English**
 
 > **Our privacy promise**
-> 1. **It works offline.** No accounts, no cloud, no analytics. The program's window blocks connections to outside sites, and your photos and faces stay on your computer.
+> 1. **It works offline.** No accounts, no cloud, no analytics. The program's window blocks connections to outside sites, and your photos and faces stay on your computer. The only connection it can make is an optional check for new versions, only if you agree: it reads the latest version number from GitHub and sends no photos or personal data. You can turn it off in Settings.
 > 2. **Your photos never train an AI.** The recognition models come already trained, and the program has no code to train or change them.
 > 3. **A person checks the doubtful cases.** Only clear matches and matches a person confirmed are exported.
 > 4. **Your originals are never changed.** The program only reads your photos. Each person gets copies or links.
@@ -105,7 +105,7 @@ Reuse this block as is (site, README, flyers). Every statement is backed by [ABO
 **Spanish**
 
 > **Nuestra promesa de privacidad**
-> 1. **Funciona sin conexión.** Sin cuentas, sin nube, sin analítica. La ventana del programa bloquea las conexiones a sitios externos, y sus fotos y caras se quedan en su computador.
+> 1. **Funciona sin conexión.** Sin cuentas, sin nube, sin analítica. La ventana del programa bloquea las conexiones a sitios externos, y sus fotos y caras se quedan en su computador. La única conexión que puede hacer es una búsqueda opcional de nuevas versiones, solo si usted lo acepta: lee de GitHub el número de la última versión y no envía fotos ni datos personales. Puede desactivarla en Configuración.
 > 2. **Sus fotos nunca entrenan una IA.** Los modelos de reconocimiento ya vienen entrenados, y el programa no tiene código para entrenarlos ni modificarlos.
 > 3. **Una persona revisa los casos dudosos.** Solo se exportan las coincidencias claras y las que una persona confirmó.
 > 4. **Sus fotos originales no se modifican.** El programa solo las lee. Cada persona recibe copias o enlaces.
@@ -344,7 +344,7 @@ All claims come from [ABOUT.md](ABOUT.md) / [ACERCA-DE.md](ACERCA-DE.md) or from
 | Subtitle | En privado, en su propio computador. Sin cuentas, sin nube, gratis y de código abierto. | Privately, on your own PC. No accounts, no cloud, free and open source. |
 | CTA | Descargar para Windows | Download for Windows |
 | Note under CTA | Para Windows 10 y 11. | For Windows 10 and 11. |
-| Chips | Sin conexión · Sin entrenar IA · Código abierto | 100% offline · No AI training · Open source |
+| Chips | Sin conexión · Sin entrenar IA · Código abierto | Offline by default · No AI training · Open source |
 
 Visual: the aperture on `night` (see `banner.svg`), or the abstract photo grid on warm paper.
 
@@ -376,7 +376,7 @@ Use the questions already answered in the guides, as accordions (native `<detail
 | ¿Qué pasa con los datos cuando termina el evento? | What happens to the data when the event ends? |
 | ¿Cómo pido que borren mis datos? | How do I ask for my data to be deleted? |
 
-Short answers: ES "No. El programa no tiene ninguna función que envíe fotos o datos por internet, y su ventana tiene bloqueadas las conexiones externas." / EN "No. The program has no feature that sends photos or data over the internet, and its window blocks external connections." The rest are copied from the guides; link each to the full answer.
+Short answers: ES "No. El programa no tiene ninguna función que envíe fotos o datos por internet, y su ventana tiene bloqueadas las conexiones externas. La única conexión es una búsqueda opcional de nuevas versiones, que no envía nada sobre usted." / EN "No. The program has no feature that sends photos or data over the internet, and its window blocks external connections. The only connection is an optional check for new versions, which sends nothing about you." The rest are copied from the guides; link each to the full answer.
 
 #### 5. Download
 
@@ -404,7 +404,7 @@ Show the status honestly (first release candidate, 0.1.0) near the download.
 | | ES | EN |
 |---|---|---|
 | Title (under 60 chars) | Lumen Faces: fotos de su evento ordenadas por persona | Lumen Faces: sort event photos by person, offline |
-| Meta description (under 160 chars) | Programa gratuito y de código abierto para Windows que encuentra a cada persona en las fotos de su evento. Sin conexión: sus fotos no salen de su computador. | Free, open-source Windows app that finds each person in your event photos and exports one folder per person. 100% offline: your photos never leave your PC. |
+| Meta description (under 160 chars) | Programa gratuito y de código abierto para Windows que encuentra a cada persona en las fotos de su evento. Sin conexión: sus fotos no salen de su computador. | Free, open-source Windows app that finds each person in your event photos and exports one folder per person. Offline by default: your photos never leave your PC. |
 
 Use `hreflang` between the two versions, a social card from `social-preview.png`, and a short, honest `alt` on every image (for abstract art: "Abstract aperture glowing gold").
 
