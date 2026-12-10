@@ -890,3 +890,25 @@ fn grouping_sees_only_good_unknown_faces_nobody_decided() {
         "faces of another model are not grouped"
     );
 }
+
+#[test]
+fn unnamed_letters_are_remembered_replaced_and_purged() {
+    use lumen_core::unnamed::LetterStore;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project = new_project(&dir, "letters");
+    let store = project.store();
+    assert!(store.unnamed_letters().expect("empty").is_empty());
+    store
+        .save_unnamed_letters(&[(FaceId(1), 0), (FaceId(2), 1)])
+        .expect("save");
+    store
+        .save_unnamed_letters(&[(FaceId(2), 3), (FaceId(9), 4)])
+        .expect("update and insert");
+    let all = store.unnamed_letters().expect("read");
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[&FaceId(1)], 0);
+    assert_eq!(all[&FaceId(2)], 3);
+    assert_eq!(all[&FaceId(9)], 4);
+    store.purge_biometrics().expect("purge");
+    assert!(store.unnamed_letters().expect("purged").is_empty());
+}

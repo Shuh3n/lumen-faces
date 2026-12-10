@@ -1,7 +1,7 @@
 //! `SqliteStore`: the SQLite adapter for the `ProjectStore` port, plus the
 //! inherent operations the CLI needs (roots, scanning, decisions, backups).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -19,7 +19,7 @@ use lumen_core::review::{
     Candidate, DecisionKind, GalleryItem, GalleryPage, ReviewItem, ReviewPage, ReviewStore,
     UserDecision,
 };
-use lumen_core::unnamed::{GroupingFace, GroupingStore};
+use lumen_core::unnamed::{GroupingFace, GroupingStore, LetterStore};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
@@ -1187,6 +1187,8 @@ impl SqliteStore {
                     .map_err(db("delete faces"))?;
                 conn.execute(q::SAMPLES_DELETE_ALL, [])
                     .map_err(db("delete enrollment samples"))?;
+                conn.execute(q::UNNAMED_LETTERS_DELETE_ALL, [])
+                    .map_err(db("delete unnamed letters"))?;
                 Ok::<(), StoreError>(())
             })();
             match outcome {
@@ -1477,6 +1479,39 @@ impl GroupingStore for SqliteStore {
                 });
             }
             Ok(out)
+        })
+    }
+}
+
+impl LetterStore for SqliteStore {
+    fn unnamed_letters(&self) -> Result<HashMap<FaceId, usize>, StoreError> {
+        self.read(|conn| {
+            let mut stmt = conn
+                .prepare(q::UNNAMED_LETTERS_ALL)
+                .map_err(db("read unnamed letters"))?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
+                .map_err(db("read unnamed letters"))?;
+            let mut out = HashMap::new();
+            for row in rows {
+                let (face, letter) = row.map_err(db("read unnamed letter row"))?;
+                out.insert(FaceId(face), usize::try_from(letter).unwrap_or(0));
+            }
+            Ok(out)
+        })
+    }
+
+    fn save_unnamed_letters(&self, letters: &[(FaceId, usize)]) -> Result<(), StoreError> {
+        self.write(|tx| {
+            let mut stmt = tx
+                .prepare(q::UNNAMED_LETTERS_UPSERT)
+                .map_err(db("save unnamed letters"))?;
+            for (face, letter) in letters {
+                let letter = i64::try_from(*letter).unwrap_or(i64::MAX);
+                stmt.execute(params![face.0, letter])
+                    .map_err(db("save unnamed letter"))?;
+            }
+            Ok(())
         })
     }
 }

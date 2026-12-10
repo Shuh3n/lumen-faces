@@ -191,6 +191,16 @@ CREATE INDEX idx_export_items_run_status ON export_items(run_id, status, id);
 CREATE INDEX idx_export_items_target ON export_items(target_path, id);
 ";
 
+/// Schema v5 (stable letters): the letter each unnamed person was given, per
+/// face. There is no foreign key on purpose: a letter must stay taken after its
+/// faces are named or deleted, so it is never handed out again.
+const V5: &str = "
+CREATE TABLE unnamed_letters (
+    face_id INTEGER PRIMARY KEY,
+    letter  INTEGER NOT NULL CHECK (letter >= 0)
+);
+";
+
 /// All migrations, in order.
 pub(crate) const MIGRATIONS: &[Migration] = &[
     Migration {
@@ -208,6 +218,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 4,
         sql: V4,
+    },
+    Migration {
+        version: 5,
+        sql: V5,
     },
 ];
 
@@ -368,9 +382,9 @@ mod tests {
         let (_d, path, backups) = temp_db();
         let mut conn = open_connection(&path).expect("open");
         let report = migrate(&mut conn, MIGRATIONS, &backups).expect("migrate");
-        assert_eq!((report.from_version, report.to_version), (0, 4));
+        assert_eq!((report.from_version, report.to_version), (0, 5));
         assert_eq!(report.backup, None);
-        assert_eq!(user_version(&conn).expect("version"), 4);
+        assert_eq!(user_version(&conn).expect("version"), 5);
         assert!(backup_files(&backups).is_empty());
         for table in [
             "meta",
@@ -415,7 +429,7 @@ mod tests {
         }
         let mut conn = open_connection(&path).expect("reopen");
         let report = migrate(&mut conn, MIGRATIONS, &backups).expect("migrate again");
-        assert_eq!((report.from_version, report.to_version), (4, 4));
+        assert_eq!((report.from_version, report.to_version), (5, 5));
         assert_eq!(report.backup, None);
         assert!(backup_files(&backups).is_empty());
     }
@@ -472,7 +486,7 @@ mod tests {
         }
         let mut conn = open_connection(&path).expect("reopen");
         let report = migrate(&mut conn, MIGRATIONS, &backups).expect("upgrade");
-        assert_eq!((report.from_version, report.to_version), (1, 4));
+        assert_eq!((report.from_version, report.to_version), (1, 5));
         let backup = report.backup.expect("a backup must be taken");
         let old = Connection::open(&backup).expect("open backup");
         assert_eq!(user_version(&old).expect("version"), 1);
@@ -547,7 +561,7 @@ mod tests {
         }
         let mut conn = open_connection(&path).expect("reopen");
         let report = migrate(&mut conn, MIGRATIONS, &backups).expect("upgrade");
-        assert_eq!((report.from_version, report.to_version), (2, 4));
+        assert_eq!((report.from_version, report.to_version), (2, 5));
         let backup = report.backup.expect("a backup must be taken");
         let old = Connection::open(&backup).expect("open backup");
         assert_eq!(user_version(&old).expect("version"), 2);
@@ -614,7 +628,7 @@ mod tests {
         }
         let mut conn = open_connection(&path).expect("reopen");
         let report = migrate(&mut conn, MIGRATIONS, &backups).expect("upgrade");
-        assert_eq!((report.from_version, report.to_version), (3, 4));
+        assert_eq!((report.from_version, report.to_version), (3, 5));
         let (person, status, attempts, error): (i64, String, i64, String) = conn
             .query_row(
                 "SELECT person_id, status, attempts, error FROM export_items WHERE target_path = 'Ana/a.jpg'",
@@ -671,6 +685,40 @@ mod tests {
     }
 
     #[test]
+    fn v5_adds_the_letter_table_and_backs_up_a_v4_database() {
+        let (_d, path, backups) = temp_db();
+        {
+            let mut conn = open_connection(&path).expect("open");
+            migrate(&mut conn, &MIGRATIONS[..4], &backups).expect("v4 only");
+        }
+        let mut conn = open_connection(&path).expect("reopen");
+        let report = migrate(&mut conn, MIGRATIONS, &backups).expect("upgrade");
+        assert_eq!((report.from_version, report.to_version), (4, 5));
+        let backup = report.backup.expect("a backup must be taken");
+        let old = Connection::open(&backup).expect("open backup");
+        let in_backup: i64 = old
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name='unnamed_letters'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("query");
+        assert_eq!(in_backup, 0, "the backup predates the migration");
+        conn.execute(
+            "INSERT INTO unnamed_letters(face_id, letter) VALUES (7, 0)",
+            [],
+        )
+        .expect("a letter for a face that no longer exists is fine");
+        assert!(
+            conn.execute(
+                "INSERT INTO unnamed_letters(face_id, letter) VALUES (8, -1)",
+                [],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn each_migration_runs_in_a_transaction_and_failure_rolls_back() {
         let (_d, path, backups) = temp_db();
         let mut conn = open_connection(&path).expect("open");
@@ -680,13 +728,14 @@ mod tests {
             MIGRATIONS[1],
             MIGRATIONS[2],
             MIGRATIONS[3],
+            MIGRATIONS[4],
             Migration {
-                version: 5,
+                version: 6,
                 sql: "CREATE TABLE half_done(x); INSERT INTO no_such_table VALUES (1);",
             },
         ];
         assert!(migrate(&mut conn, &broken, &backups).is_err());
-        assert_eq!(user_version(&conn).expect("version"), 4);
+        assert_eq!(user_version(&conn).expect("version"), 5);
         let n: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE name='half_done'",
@@ -695,7 +744,7 @@ mod tests {
             )
             .expect("query");
         assert_eq!(n, 0, "failed migration must leave no partial schema");
-        // A pre-migration backup of the v4 database was still taken.
+        // A pre-migration backup of the v5 database was still taken.
         assert_eq!(backup_files(&backups).len(), 1);
     }
 
