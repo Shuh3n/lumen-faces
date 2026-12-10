@@ -369,6 +369,10 @@ M2–M5 are done in code. Totals: about 500 Rust tests across the workspace (130
   - An abandoned engine thread holds the project lock until it unblocks or the app exits.
   - The main UI chunk is over 500 kB (fine offline).
 
+### Unnamed people (2026-12-10)
+
+Faces decided `unknown` (good quality, no manual decision) are grouped by similarity with a greedy incremental scheme (`lumen-core::unnamed`): faces in face-id order, each compared with up to 8 representatives per group (max cosine), joining the best group at or above the project's auto-assign threshold that holds no face of the same photo, else opening a new one. Groups are recomputed on demand from cached embeddings and never stored. A group spanning at least 3 distinct photos is an "unnamed person" lettered A, B, ... AA by distinct photos (descending), ties by smallest face id. The rest stay "unidentified" (good-quality unknown faces only). The Results screen lists them with a face and a "Give a name" action: the group's faces (up to 60, spread evenly) become enrollment samples of a new person (or of the existing person with that name) and matching re-runs. Export adds a folder per unnamed person ("Persona A" / "Person A", by the screen language) and "Sin identificar" / "Unidentified"; collages and zips include them. Schema v4 drops the `export_items.person_id` foreign key so the plan can carry their synthetic (negative) ids. Known limits: one greedy pass can split a person into two groups; folders of an earlier export are never deleted, so a letter that moves after someone is named leaves the old folder behind.
+
 **Minimum for the camp:** M0–M4, run from a dev build on the organizer's PC. M5–M7 make it shareable with other people.
 
 > M7 does not depend on M1–M5: the site can be built in parallel by whoever is strongest in TypeScript, with a placeholder button until the first release exists.

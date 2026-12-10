@@ -7,6 +7,11 @@
 //! `Manual` (confirmed) for them. `Review`, `Unknown` and `Rejected` faces
 //! never export. A photo with several people goes to each of them.
 //!
+//! The app also exports people nobody enrolled: it hands this crate an
+//! [`ExportStore`](lumen_core::export::ExportStore) that lists them as extra people
+//! ("Person A", ..., "Unidentified") with negative ids, so they get folders,
+//! collages and zips like everybody else (schema v4 lets items carry such ids).
+//!
 //! # Output layout
 //!
 //! ```text
