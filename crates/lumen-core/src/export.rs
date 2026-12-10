@@ -183,6 +183,10 @@ impl ExportCounts {
     }
 }
 
+/// The synthetic person of the faces nobody could identify. Synthetic people (the unnamed ones
+/// and this one) have negative ids and are never rows of `people`.
+pub const UNIDENTIFIED_PERSON: PersonId = PersonId(-1);
+
 /// Export persistence. Single-writer semantics are guaranteed by the project
 /// lock, so there is no claim state: execution walks `pending` items in id
 /// order and every write is atomic.

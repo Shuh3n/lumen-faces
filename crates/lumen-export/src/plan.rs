@@ -10,7 +10,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use lumen_core::export::{ExportKind, ExportPhoto, ExportStore, NewExportItem};
+use lumen_core::export::{
+    ExportKind, ExportPhoto, ExportStore, NewExportItem, UNIDENTIFIED_PERSON,
+};
 use lumen_core::ids::{PersonId, RootId};
 
 use crate::collage::JPEG_QUALITY;
@@ -177,7 +179,10 @@ pub fn build_plan<S: ExportStore + ?Sized>(
     out_dir: &Path,
     options: &ExportOptions,
 ) -> Result<Vec<NewExportItem>, ExportError> {
-    let people = store.export_people()?;
+    let mut people = store.export_people()?;
+    if !options.include_unidentified {
+        people.retain(|(id, _)| *id != UNIDENTIFIED_PERSON);
+    }
     let dirs = person_dirs(&people);
     let wanted: Vec<&(PersonId, String)> = match &options.person {
         None => people.iter().collect(),

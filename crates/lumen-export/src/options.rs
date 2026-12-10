@@ -22,6 +22,9 @@ pub struct ExportOptions {
     pub person: Option<String>,
     /// Event / project name printed in the collage header.
     pub event_name: String,
+    /// Also make the folder of the faces nobody could identify. Off by default: those are people
+    /// who gave no reference photo and no consent.
+    pub include_unidentified: bool,
 }
 
 impl Default for ExportOptions {
@@ -34,6 +37,7 @@ impl Default for ExportOptions {
             zip_max_bytes: None,
             person: None,
             event_name: String::new(),
+            include_unidentified: false,
         }
     }
 }
@@ -76,7 +80,7 @@ pub(crate) fn unescape(text: &str) -> Result<String, ExportError> {
 impl ExportOptions {
     /// Canonical, round-trippable text. Equal options give equal text.
     pub fn to_text(&self) -> String {
-        format!(
+        let mut text = format!(
             "{VERSION};folders={};collages={};zips={};layout={};zip_max={};person={};event={}",
             u8::from(self.folders),
             u8::from(self.collages),
@@ -85,7 +89,12 @@ impl ExportOptions {
             self.zip_max_bytes.unwrap_or(0),
             escape(self.person.as_deref().unwrap_or("")),
             escape(&self.event_name),
-        )
+        );
+        // Only when on, so the text (the identity of a run) of every earlier export is unchanged.
+        if self.include_unidentified {
+            text.push_str(";unidentified=1");
+        }
+        text
     }
 
     /// Inverse of [`ExportOptions::to_text`].
@@ -121,6 +130,13 @@ impl ExportOptions {
                     options.person = (!v.is_empty()).then_some(v);
                 }
                 "event" => options.event_name = unescape(value)?,
+                "unidentified" => {
+                    if value != "1" {
+                        return Err(bad("unidentified is only written as 1"));
+                    }
+                    options.include_unidentified = true;
+                    continue;
+                }
                 _ => return Err(bad("unknown key")),
             }
             seen += 1;
@@ -146,6 +162,7 @@ mod tests {
             zip_max_bytes: Some(25 * 1024 * 1024),
             person: Some("Ana; Pérez=%".into()),
             event_name: "Camp 2026\nweek 1".into(),
+            include_unidentified: true,
         };
         for o in [ExportOptions::default(), all] {
             assert_eq!(ExportOptions::from_text(&o.to_text()), Ok(o));
@@ -162,6 +179,21 @@ mod tests {
         b = a.clone();
         b.event_name = "x".into();
         assert_ne!(a.to_text(), b.to_text());
+    }
+
+    #[test]
+    fn unidentified_is_off_by_default_and_part_of_the_identity_when_on() {
+        let off = ExportOptions::default();
+        assert!(!off.include_unidentified);
+        // The text of an export made before the option existed is unchanged, so it still resumes.
+        assert!(!off.to_text().contains("unidentified"));
+        let on = ExportOptions {
+            include_unidentified: true,
+            ..ExportOptions::default()
+        };
+        assert_ne!(off.to_text(), on.to_text());
+        assert_eq!(ExportOptions::from_text(&off.to_text()), Ok(off));
+        assert_eq!(ExportOptions::from_text(&on.to_text()), Ok(on));
     }
 
     #[test]
