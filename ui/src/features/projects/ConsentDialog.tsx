@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Reveal } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
@@ -51,7 +52,7 @@ export function ConsentDialog({ open, onConfirm, onCancel }: ConsentDialogProps)
         <DialogTitle>{t("projects.consent.title")}</DialogTitle>
         <DialogDescription>{t("projects.consent.intro")}</DialogDescription>
 
-        <label htmlFor="consent" className="mt-5 flex min-h-11 items-start gap-3 rounded-md bg-sunken p-4">
+        <label htmlFor="consent" className="mt-5 flex min-h-11 items-start gap-3 rounded-md border-2 border-transparent bg-sunken p-4 transition-interactive hover:border-primary hover:bg-primary-soft">
           <Checkbox
             ref={checkbox}
             id="consent"
@@ -65,11 +66,11 @@ export function ConsentDialog({ open, onConfirm, onCancel }: ConsentDialogProps)
           />
           <span>{t("projects.consent.checkbox")}</span>
         </label>
-        {missing && !agreed && (
+        <Reveal show={missing && !agreed}>
           <p id="consent-error" role="alert" className="mt-2 font-semibold text-danger-ink">
             {t("projects.consent.mustTick")}
           </p>
-        )}
+        </Reveal>
         <p className="mt-3 text-muted">{t("projects.consent.note")}</p>
 
         <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">

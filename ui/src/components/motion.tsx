@@ -84,6 +84,7 @@ export function AnimatedList<T>({
 }) {
   const entries = usePresenceItems(items, keyOf);
   const collapsing = layout === "collapse" && gap;
+  if (entries.length === 0) return null;
   return (
     <Tag className={className} style={collapsing ? { marginBottom: `calc(-1 * ${gap})` } : undefined}>
       {entries.map((entry, index) => (
