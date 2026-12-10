@@ -7,6 +7,7 @@ export const queryKeys = {
   recent: ["recent-projects"] as const,
   review: ["review"] as const,
   people: ["people"] as const,
+  unnamed: (decisions: unknown) => ["unnamed-people", decisions] as const,
   gallery: (personId: number) => ["gallery", personId] as const,
   calibration: ["calibration"] as const,
   lastExport: ["last-export"] as const,

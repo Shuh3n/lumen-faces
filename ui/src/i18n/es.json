@@ -251,7 +251,24 @@
     "reviewCtaHint": "Lumen no está seguro de estas. A cada una le dedicas un momento.",
     "viewPeople": "Ver personas",
     "viewPeopleHint": "Mira a cada persona y las fotos donde aparece.",
-    "allChecked": "Todo está revisado. No hay nada pendiente."
+    "allChecked": "Todo está revisado. No hay nada pendiente.",
+    "unnamed": {
+      "heading": "Otras personas en tus fotos",
+      "explain": "Lumen encontró a estas personas en varias fotos, pero no están en tu lista. Ponles un nombre para añadirlas.",
+      "listLabel": "Personas sin nombre",
+      "person": "Persona {{letter}}",
+      "faceAlt": "Cara de {{label}}",
+      "photoCount_one": "{{count, number}} foto",
+      "photoCount_other": "{{count, number}} fotos",
+      "giveName": "Ponerle nombre",
+      "giveNameTo": "Ponerle nombre a {{label}}",
+      "nameLabel": "Nombre de {{label}}",
+      "save": "Guardar nombre",
+      "saving": "Guardando…",
+      "unidentified_one": "Sin identificar: {{count, number}} foto",
+      "unidentified_other": "Sin identificar: {{count, number}} fotos",
+      "unidentifiedHelp": "Personas que salen en pocas fotos o que Lumen no pudo distinguir. Al compartir tienen su propia carpeta."
+    }
   },
   "settings": {
     "title": "Ajustes",

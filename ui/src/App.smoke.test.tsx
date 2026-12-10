@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -45,4 +45,32 @@ describe("App with the mock backend", () => {
     await user.click(within(dialog).getByRole("button", { name: "Continue" }));
     expect(within(dialog).getByText("Tick the box to continue.")).toBeInTheDocument();
   }, 15_000);
+
+  it("lists the people nobody named and turns one into a person when given a name", async () => {
+    installMock();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: /Continue Camp 2026/ }));
+
+    const list = await screen.findByRole("list", { name: "People without a name" }, { timeout: 4000 });
+    const first = within(list).getAllByRole("listitem")[0]!;
+    expect(within(first).getByText("Person A")).toBeInTheDocument();
+    expect(within(first).getByText("14 photos")).toBeInTheDocument();
+    expect(screen.getByText("Unidentified: 17 photos")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Give a name to Person A" }));
+    await user.type(screen.getByRole("textbox", { name: "Name for Person A" }), "Lucas");
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+
+    // The group is gone and the next one took its letter.
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "People without a name" })).getAllByRole("listitem")).toHaveLength(2), {
+      timeout: 5000,
+    });
+    const next = within(screen.getByRole("list", { name: "People without a name" })).getAllByRole("listitem")[0]!;
+    expect(within(next).getByText("9 photos")).toBeInTheDocument();
+  }, 20_000);
 });

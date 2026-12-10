@@ -46,6 +46,7 @@ export type {
   JobKind,
   LastExportDto,
   MatchSummary,
+  NamedPersonDto,
   PhotoCounts,
   PhotoFeedback,
   PersonDto,
@@ -66,6 +67,8 @@ export type {
   ScanProgress,
   Strictness,
   UndoResultDto,
+  UnnamedPeopleDto,
+  UnnamedPersonDto,
   WaitingRoot,
 } from "../bindings";
 
@@ -127,6 +130,10 @@ const realApi = {
   decideFace: (faceId: number, decision: FaceDecision) => unwrap(commands.decideFace(faceId, decision)),
   undoDecisions: (n: number) => unwrap(commands.undoDecisions(n)),
   peopleList: () => unwrap(commands.peopleList()),
+  /** People nobody enrolled whom Lumen noticed in several photos, and the photos left unidentified. */
+  unnamedPeople: () => unwrap(commands.unnamedPeople()),
+  /** Turns an unnamed person into a real one (by the `key` of the list) and sorts the faces again. */
+  nameUnnamedPerson: (key: number, name: string) => unwrap(commands.nameUnnamedPerson(key, name)),
   personGallery: (personId: number, offset: number, limit: number) =>
     unwrap(commands.personGallery(personId, offset, limit)),
   calibrationSuggestion: () => unwrap(commands.calibrationSuggestion()),

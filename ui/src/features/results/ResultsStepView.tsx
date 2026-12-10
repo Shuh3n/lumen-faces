@@ -28,6 +28,8 @@ export interface ResultsStepViewProps {
   onOpenPeople: () => void;
   /** Opens step 4 (share). */
   onNext: () => void;
+  /** The people nobody enrolled, shown after the people on the list. */
+  unnamed?: ReactNode;
 }
 
 export function ResultsStepView({
@@ -43,6 +45,7 @@ export function ResultsStepView({
   onReview,
   onOpenPeople,
   onNext,
+  unnamed,
 }: ResultsStepViewProps) {
   const { t } = useTranslation();
   const canUpdate = photosReady && peopleCount > 0;
@@ -128,6 +131,8 @@ export function ResultsStepView({
           )}
         </div>
       )}
+
+      {results && unnamed}
 
       {results && peopleCount > 0 && (
         // Sharing what is ready never has to wait for the doubtful faces: it is the main button

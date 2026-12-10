@@ -56,6 +56,8 @@ export interface MockReviewHooks {
 export interface MockReview {
   /** Starts over with `people` people and `review` faces waiting for a person to look at. */
   reset: (options: { people: number; review: number }) => void;
+  /** Someone was given a name (an unnamed person): they join the people with a few photos. */
+  addPerson: (name: string, photos: number) => number;
   /** The person was removed from the project: their faces go back to "not sure". */
   removePerson: (id: number) => { releasedFaces: number };
   /** The face data was deleted: every face is gone, the people (names) stay. */
@@ -85,9 +87,11 @@ export function createMockReview(hooks: MockReviewHooks): MockReview {
   let clock = 0;
   let customized = false;
   let removed = new Set<number>();
+  let named = new Map<number, string>();
 
   const byId = (id: number) => faces.find((f) => f.id === id) ?? fail("database", "The project data could not be read or saved.");
-  const nameOf = (person: number) => MOCK_NAMES[(person - 1) % MOCK_NAMES.length] ?? `Person ${person}`;
+  const nameOf = (person: number) =>
+    named.get(person) ?? MOCK_NAMES[(person - 1) % MOCK_NAMES.length] ?? `Person ${person}`;
 
   const count = (status: Status) => faces.filter((f) => f.status === status).length;
   // The project summary may count more faces than this mock invents; keep its numbers and
@@ -109,6 +113,7 @@ export function createMockReview(hooks: MockReviewHooks): MockReview {
     undo = [];
     customized = false;
     removed = new Set();
+    named = new Map();
     faces = [];
     for (let k = 0; k < review; k++) {
       const first = (k % Math.max(people, 1)) + 1;
@@ -128,6 +133,16 @@ export function createMockReview(hooks: MockReviewHooks): MockReview {
       manual: shown.manual - count("manual"),
       rejected: shown.rejected - count("rejected"),
     };
+  }
+
+  function addPerson(name: string, photos: number) {
+    people += 1;
+    named.set(people, name);
+    for (let i = 0; i < photos; i++) {
+      faces.push({ id: 10_000 + people * 100 + i, status: "auto", person: people, candidates: [], skippedAt: null });
+    }
+    syncDecisions();
+    return people;
   }
 
   function removePerson(id: number) {
@@ -264,7 +279,7 @@ export function createMockReview(hooks: MockReviewHooks): MockReview {
     },
   };
 
-  return { reset, removePerson, purge, api, thumbUrl };
+  return { reset, addPerson, removePerson, purge, api, thumbUrl };
 }
 
 // ------------------------------------------------------------ placeholder images

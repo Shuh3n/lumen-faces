@@ -42,6 +42,29 @@ import {
 } from "../api";
 import { createMockReview } from "./review";
 
+/** People nobody enrolled, as the fake backend finds them after sorting the faces. */
+interface MockUnnamed {
+  key: number;
+  photoCount: number;
+  faceCount: number;
+}
+const UNNAMED_SEED: MockUnnamed[] = [
+  { key: 3, photoCount: 14, faceCount: 17 },
+  { key: 21, photoCount: 9, faceCount: 9 },
+  { key: 48, photoCount: 5, faceCount: 6 },
+];
+const UNIDENTIFIED_SEED = 17;
+
+const letterOf = (index: number): string => {
+  let n = index + 1;
+  let out = "";
+  while (n > 0) {
+    out = String.fromCharCode(65 + ((n - 1) % 26)) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+};
+
 const TOTAL_PHOTOS = 600;
 const TICK_MS = 100;
 const DAY = 86_400;
@@ -133,6 +156,8 @@ interface MockState {
   recovery: boolean;
   /** Photos that wait for the unplugged drive (flag `drive`). */
   waiting: number;
+  unnamed: MockUnnamed[];
+  unidentified: number;
 }
 
 const state: MockState = {
@@ -152,6 +177,8 @@ const state: MockState = {
   rootsAdded: 0,
   recovery: false,
   waiting: 0,
+  unnamed: [],
+  unidentified: 0,
 };
 
 const now = Math.floor(Date.now() / 1000);
@@ -218,7 +245,11 @@ function resetProject(dir: string, finished: boolean) {
     }
     state.counts = { pending: 0, processing: 0, done: 594, failed: 3, missing: 2, unsupported: 1, total: 600 };
     state.decisions = { auto: 1412, review: 63, unknown: 91, manual: 0, rejected: 0 };
+    state.unnamed = UNNAMED_SEED.map((group) => ({ ...group }));
+    state.unidentified = UNIDENTIFIED_SEED;
   } else {
+    state.unnamed = [];
+    state.unidentified = 0;
     state.people = 0;
     state.roots = [];
     state.counts = noCounts;
@@ -578,7 +609,19 @@ const mockApi: Api = {
     await wait(250);
     const everyone = await review.api.peopleList();
     const chosen = options.personId == null ? everyone : everyone.filter((person) => person.id === options.personId);
-    const people = chosen.map((person) => ({ personId: person.id, name: person.name, photoCount: person.photoCount }));
+    const named = chosen.map((person) => ({ personId: person.id, name: person.name, photoCount: person.photoCount }));
+    const spanish = (options.language ?? "").startsWith("es");
+    const others = [
+      ...state.unnamed.map((group, i) => ({
+        personId: -(i + 2),
+        name: `${spanish ? "Persona" : "Person"} ${letterOf(i)}`,
+        photoCount: group.photoCount,
+      })),
+      ...(state.unidentified > 0
+        ? [{ personId: -1, name: spanish ? "Sin identificar" : "Unidentified", photoCount: state.unidentified }]
+        : []),
+    ].filter((person) => options.personId == null || options.personId === person.personId);
+    const people = [...named, ...others];
     return {
       people,
       photoCount: people.reduce((sum, person) => sum + person.photoCount, 0),
@@ -653,12 +696,49 @@ const mockApi: Api = {
     }
     const purged = review.purge();
     state.decisions = { auto: 0, review: 0, unknown: 0, manual: 0, rejected: 0 };
+    state.unnamed = [];
+    state.unidentified = 0;
     return {
       faces: Math.max(purged.faces, 1520),
       referencePhotos: 48,
       backupsRemoved: 3,
       thumbnailsRemoved: 210,
       freshBackup: true,
+    };
+  },
+  async unnamedPeople() {
+    requireProject();
+    await wait(300);
+    return {
+      people: state.unnamed.map((group, i) => ({
+        key: group.key,
+        letter: letterOf(i),
+        photoCount: group.photoCount,
+        faceCount: group.faceCount,
+        representativeFaceId: group.key,
+      })),
+      unidentifiedPhotos: state.unidentified,
+    };
+  },
+  async nameUnnamedPerson(key, name) {
+    requireProject();
+    requireFree();
+    const clean = name.trim();
+    if (clean === "") fail("name_required", "Type a name for this person.");
+    const group = state.unnamed.find((candidate) => candidate.key === key);
+    if (!group) fail("unnamed_not_found", "Lumen sorted these photos again and that group changed.");
+    state.job = "match";
+    await wait(900);
+    state.job = null;
+    state.unnamed = state.unnamed.filter((candidate) => candidate.key !== key);
+    state.people += 1;
+    const personId = review.addPerson(clean, group?.photoCount ?? 0);
+    const { auto, review: toCheck, unknown } = state.decisions;
+    const moved = group?.faceCount ?? 0;
+    state.decisions = { ...state.decisions, auto: auto + moved, unknown: Math.max(0, unknown - moved) };
+    return {
+      personId,
+      matching: { auto: auto + moved, review: toCheck, unknown: Math.max(0, unknown - moved) },
     };
   },
   async deletePerson(personId) {
@@ -691,6 +771,8 @@ const mockApi: Api = {
     if (flags.has("match-error")) fail("database", "Lumen could not save the results. Please try again.");
     if (state.people === 0) fail("no_people_folders", "Add the people first, so Lumen has someone to look for.");
     state.decisions = { auto: 412, review: 63, unknown: 41, manual: 0, rejected: 0 };
+    state.unnamed = UNNAMED_SEED.map((group) => ({ ...group }));
+    state.unidentified = UNIDENTIFIED_SEED;
     review.reset({ people: state.people, review: 63 });
     return { auto: 412, review: 63, unknown: 41 };
   },

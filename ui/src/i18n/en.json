@@ -251,7 +251,24 @@
     "reviewCtaHint": "Lumen is not sure about these. It only takes a moment for each one.",
     "viewPeople": "See people",
     "viewPeopleHint": "See every person and the photos where they appear.",
-    "allChecked": "Everything is checked. Nothing is waiting for you."
+    "allChecked": "Everything is checked. Nothing is waiting for you.",
+    "unnamed": {
+      "heading": "Other people in your photos",
+      "explain": "Lumen found these people in several photos, but they are not on your list. Give them a name to add them.",
+      "listLabel": "People without a name",
+      "person": "Person {{letter}}",
+      "faceAlt": "Face of {{label}}",
+      "photoCount_one": "{{count, number}} photo",
+      "photoCount_other": "{{count, number}} photos",
+      "giveName": "Give a name",
+      "giveNameTo": "Give a name to {{label}}",
+      "nameLabel": "Name for {{label}}",
+      "save": "Save name",
+      "saving": "Saving…",
+      "unidentified_one": "Unidentified: {{count, number}} photo",
+      "unidentified_other": "Unidentified: {{count, number}} photos",
+      "unidentifiedHelp": "People who appear in only a few photos, or whom Lumen could not tell apart. They get their own folder when you share."
+    }
   },
   "settings": {
     "title": "Settings",
