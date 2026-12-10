@@ -45,6 +45,13 @@ function renderReview(props: Partial<Parameters<typeof ReviewScreen>[0]> = {}) {
 
 const question = () => screen.findByRole("heading", { level: 1 });
 
+/**
+ * Focus is moved by a passive effect (useEffect), which React runs after the commit, not with it.
+ * `findBy*` resolves as soon as the DOM mutates, which on a slow machine can be before that effect
+ * ran, so asserting focus right after it is a race. Wait for the focus itself instead.
+ */
+const expectFocus = (element: HTMLElement) => waitFor(() => expect(element).toHaveFocus());
+
 beforeEach(() => install(5));
 // Unmount first: a late render (prefetched next face) must not run after the backend is gone,
 // where thumbUrl falls back to the real Tauri API (the old intermittent "convertFileSrc" failure).
@@ -65,7 +72,7 @@ describe("ReviewScreen, keyboard only", () => {
     expect(screen.getByAltText("The photo where this face appears")).toBeInTheDocument();
     // Visible keyboard hints, and the first button is ready to use.
     expect(screen.getByRole("list", { name: "Keyboard" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Yes, it's Ana/ })).toHaveFocus();
+    await expectFocus(screen.getByRole("button", { name: /Yes, it's Ana/ }));
   });
 
   it("announces the current question to screen readers", async () => {
@@ -101,7 +108,7 @@ describe("ReviewScreen, keyboard only", () => {
     // Face 2 (Juan, then Lucía): "not them" opens the choice.
     await user.keyboard("n");
     expect(await screen.findByRole("heading", { level: 1, name: "Then who is it?" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /It's Lucía Díaz/ })).toHaveFocus();
+    await expectFocus(screen.getByRole("button", { name: /It's Lucía Díaz/ }));
     expect(screen.getByRole("status")).toHaveTextContent("Then who is it?");
     await user.keyboard("1");
     await waitFor(() => expect(calls).toContain("decide:2:confirm:3"));
@@ -176,7 +183,7 @@ describe("ReviewScreen, keyboard only", () => {
     await user.keyboard("y");
     await user.keyboard("y");
     const done = await screen.findByRole("heading", { level: 1, name: "Everything is checked" });
-    expect(done).toHaveFocus();
+    await expectFocus(done);
     expect(screen.getByText("You checked 2 faces.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "See people" }));
     expect(onSeePeople).toHaveBeenCalled();
