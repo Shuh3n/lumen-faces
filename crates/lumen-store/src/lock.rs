@@ -71,11 +71,47 @@ fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+fn lock_body() -> String {
+    format!(
+        "pid={}
+ts={}
+",
+        std::process::id(),
+        now_secs()
+    )
+}
+
+/// Creates the lock file exclusively *with its content already in place*.
+///
+/// The body is written to a private temp file first and hard-linked to the
+/// lock path (atomic, and it fails if the lock exists). A process killed in
+/// the middle therefore never leaves an empty lock file that would block the
+/// project until the unparsable-lock grace period passes. Volumes without
+/// hard links (FAT/exFAT) fall back to create-then-write.
 fn create_exclusive(path: &Path) -> io::Result<()> {
-    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-    let body = format!("pid={}\nts={}\n", std::process::id(), now_secs());
-    file.write_all(body.as_bytes())?;
-    file.sync_all()
+    let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
+    tmp_name.push(format!(".{}.tmp", std::process::id()));
+    let tmp = path.with_file_name(tmp_name);
+    let staged = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&tmp)?;
+        file.write_all(lock_body().as_bytes())?;
+        file.sync_all()
+    })();
+    let linked = staged.and_then(|()| fs::hard_link(&tmp, path));
+    let _ = fs::remove_file(&tmp);
+    match linked {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
+        Err(_) => {
+            let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+            file.write_all(lock_body().as_bytes())?;
+            file.sync_all()
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -158,6 +194,20 @@ mod tests {
         assert!(holder.since.is_some());
         drop(lock);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn the_lock_file_is_never_visible_empty_and_leaves_no_temp_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = lock_path(&dir);
+        let _lock = ProjectLock::acquire(&path).expect("acquire");
+        assert!(!fs::read_to_string(&path).expect("read").is_empty());
+        let leftovers: Vec<_> = fs::read_dir(dir.path())
+            .expect("list")
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(leftovers, ["lock"]);
     }
 
     #[test]
