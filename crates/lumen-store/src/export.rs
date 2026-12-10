@@ -1,4 +1,4 @@
-//! `ExportStore` for SQLite: the persisted, resumable export plan (schema v3).
+//! `ExportStore` for SQLite: the persisted, resumable export plan (schema v3, person ids relaxed in v4).
 
 use std::path::PathBuf;
 

@@ -622,7 +622,10 @@ mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .expect("old item survives");
-        assert_eq!((person, status.as_str(), attempts, error.as_str()), (1, "failed", 2, "boom"));
+        assert_eq!(
+            (person, status.as_str(), attempts, error.as_str()),
+            (1, "failed", 2, "boom")
+        );
         conn.execute_batch(
             "INSERT INTO export_items(run_id, person_id, kind, seq, target_path, payload, fingerprint, status)
                 VALUES (1, -2, 'file', 0, 'Persona A/a.jpg', '1', 'f', 'pending');",

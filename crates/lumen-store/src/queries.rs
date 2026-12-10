@@ -94,6 +94,13 @@ pub(crate) const FACES_FOR_MATCHING: &str = "SELECT f.id, f.embedding, f.quality
        AND (?1 IS NULL OR f.model_id = ?1)
      ORDER BY f.id";
 
+/// Unknown, good-quality faces for grouping (no human decision: those are never `unknown`).
+pub(crate) const FACES_UNKNOWN_FOR_GROUPING: &str = "SELECT f.id, f.photo_id, f.embedding
+     FROM faces f JOIN assignments a ON a.face_id = f.id
+     WHERE a.source = 'unknown' AND f.quality = 'good'
+       AND (?1 IS NULL OR f.model_id = ?1)
+     ORDER BY f.id";
+
 // ---- assignments
 pub(crate) const ASSIGNMENT_GET: &str =
     "SELECT source, person_id, score FROM assignments WHERE face_id = ?1";

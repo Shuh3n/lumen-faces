@@ -820,3 +820,73 @@ fn per_person_photo_counts_count_photos_not_faces() {
         "two faces of one photo = one photo"
     );
 }
+
+// ------------------------------------------------------------ unnamed people
+
+#[test]
+fn grouping_sees_only_good_unknown_faces_nobody_decided() {
+    use lumen_core::matching::MatchPolicy;
+    use lumen_core::rematch::rematch;
+    use lumen_core::review::{ReviewStore, UserDecision};
+    use lumen_core::unnamed::GroupingStore;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project = new_project(&dir, "a.lumen");
+    let store = project.store();
+    let (_, ids) = seed(store, 2);
+    store.set_active_model("m1").expect("model");
+    let ana = store.add_person("Ana", None).expect("person");
+    store
+        .add_enrollment_sample(ana, &Embedding::new(vec![1.0, 0.0, 0.0]).expect("e"), "a")
+        .expect("sample");
+    store.claim_next(None, 2).expect("claim");
+    store
+        .complete(
+            ids[0],
+            vec![
+                face(&[0.0, 1.0, 0.0], 90.0), // unknown, good: groupable
+                face(&[1.0, 0.0, 0.0], 90.0), // Ana (auto)
+                face(&[0.0, 0.0, 1.0], 20.0), // unknown but tiny
+            ],
+            "m1",
+        )
+        .expect("complete");
+    store
+        .complete(
+            ids[1],
+            vec![
+                face(&[0.0, 1.0, 0.1], 90.0), // unknown, good: groupable
+                face(&[0.0, 1.0, 0.2], 90.0), // unknown, then rejected by a person
+                face(&[0.0, 1.0, 0.3], 90.0), // unknown, then confirmed as Ana
+            ],
+            "m1",
+        )
+        .expect("complete");
+    let policy = MatchPolicy::new(0.8, 0.5, 0.1).expect("policy");
+    rematch(store, &policy).expect("rematch");
+    let faces: Vec<FaceId> = ids
+        .iter()
+        .flat_map(|p| store.faces_of_photo(*p).expect("faces"))
+        .map(|f| f.id)
+        .collect();
+    store
+        .decide(faces[4], UserDecision::Reject)
+        .expect("reject");
+    store
+        .decide(faces[5], UserDecision::Confirm(ana))
+        .expect("confirm");
+
+    let found = store.unknown_faces_for_grouping().expect("faces");
+    let got: Vec<(FaceId, PhotoId)> = found.iter().map(|f| (f.face, f.photo)).collect();
+    assert_eq!(got, vec![(faces[0], ids[0]), (faces[3], ids[1])]);
+    assert_eq!(found[0].embedding.dim(), 3);
+
+    store.set_active_model("m2").expect("switch model");
+    assert!(
+        store
+            .unknown_faces_for_grouping()
+            .expect("faces")
+            .is_empty(),
+        "faces of another model are not grouped"
+    );
+}

@@ -19,6 +19,7 @@ use lumen_core::review::{
     Candidate, DecisionKind, GalleryItem, GalleryPage, ReviewItem, ReviewPage, ReviewStore,
     UserDecision,
 };
+use lumen_core::unnamed::{GroupingFace, GroupingStore};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
@@ -1446,6 +1447,36 @@ impl ProjectStore for SqliteStore {
                 write_assignment(tx, *face, encode(decision))?;
             }
             Ok(())
+        })
+    }
+}
+
+impl GroupingStore for SqliteStore {
+    fn unknown_faces_for_grouping(&self) -> Result<Vec<GroupingFace>, StoreError> {
+        self.read(|conn| {
+            let active = active_model_of(conn)?;
+            let mut stmt = conn
+                .prepare(q::FACES_UNKNOWN_FOR_GROUPING)
+                .map_err(db("read unknown faces"))?;
+            let rows = stmt
+                .query_map([active], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, Vec<u8>>(2)?,
+                    ))
+                })
+                .map_err(db("read unknown faces"))?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (face, photo, blob) = row.map_err(db("read unknown face row"))?;
+                out.push(GroupingFace {
+                    face: FaceId(face),
+                    photo: PhotoId(photo),
+                    embedding: embedding_from_blob(&blob)?,
+                });
+            }
+            Ok(out)
         })
     }
 }

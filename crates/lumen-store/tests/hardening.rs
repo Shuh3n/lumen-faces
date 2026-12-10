@@ -508,7 +508,7 @@ fn diagnostics_never_contain_names_paths_or_embeddings() {
         "engine=DirectML",
         "model_versions=yunet-2023mar,auraface-v1",
         "active_model=m1",
-        "schema_version=3",
+        "schema_version=4",
         "quick_check=ok",
         "people=1 faces=2 enrollment_samples=1",
         "photos pending=1",

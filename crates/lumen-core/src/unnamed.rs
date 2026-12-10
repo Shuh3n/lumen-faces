@@ -196,12 +196,7 @@ pub fn unnamed_people(faces: &[GroupingFace], threshold: f32) -> UnnamedPeople {
             loose.extend(members.iter().map(|&i| sorted[i]));
         }
     }
-    groups.sort_by(|a, b| {
-        b.photos
-            .len()
-            .cmp(&a.photos.len())
-            .then(a.key.cmp(&b.key))
-    });
+    groups.sort_by(|a, b| b.photos.len().cmp(&a.photos.len()).then(a.key.cmp(&b.key)));
     loose.sort_by_key(|f| f.face);
     let mut photos: Vec<PhotoId> = loose.iter().map(|f| f.photo).collect();
     photos.sort();
@@ -313,11 +308,7 @@ mod tests {
         // Two groups 90 degrees apart; the new face leans towards the second.
         let mut faces = person(1, 100, 3, 0);
         faces.extend(person(10, 200, 3, 1));
-        faces.push(gf(
-            20,
-            300,
-            emb(&[0.3, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-        ));
+        faces.push(gf(20, 300, emb(&[0.3, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])));
         let found = unnamed_people(&faces, 0.2);
         let second = found
             .groups
