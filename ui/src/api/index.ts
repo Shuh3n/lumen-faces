@@ -69,6 +69,8 @@ export type {
   UndoResultDto,
   UnnamedPeopleDto,
   UnnamedPersonDto,
+  UpdateConsent,
+  UpdateNotice,
   WaitingRoot,
 } from "../bindings";
 
@@ -157,6 +159,14 @@ const realApi = {
   saveDiagnostics: (path: string) => unwrap(commands.saveDiagnostics(path)),
   /** The "your project was repaired" notice was read. */
   dismissRecoveryNotice: () => unwrap(commands.dismissRecoveryNotice()),
+  /** What the person answered about checking for new versions (`unanswered` until they decide). */
+  updateConsent: () => unwrap(commands.updateConsent()),
+  /** Saves the answer: `true` checks for a new version when the app starts, `false` never does. */
+  setUpdateConsent: (enabled: boolean) => unwrap(commands.setUpdateConsent(enabled)),
+  /** The newer version, when there is one and the person agreed. Never fails: `null` otherwise. */
+  checkForUpdate: () => unwrap(commands.checkForUpdate()),
+  /** Opens the download page in the browser. The address is fixed in Rust. */
+  openDownloadPage: () => unwrap(commands.openDownloadPage()),
 };
 
 export type Api = typeof realApi;

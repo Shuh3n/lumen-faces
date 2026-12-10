@@ -24,7 +24,7 @@
   },
   "projects": {
     "title": "Welcome to Lumen",
-    "subtitle": "Sort your event photos by person. Everything stays on this computer; nothing is sent anywhere.",
+    "subtitle": "Sort your event photos by person. Your photos and faces stay on this computer.",
     "new": "New project",
     "newHint": "Start fresh for a new event",
     "open": "Open project",
@@ -313,6 +313,29 @@
       "pickTitle": "Save the report",
       "fileName": "lumen-report.zip"
     }
+  },
+  "updates": {
+    "consent": {
+      "title": "Check for new versions?",
+      "explain": "Lumen can let you know when a new version is available. To do that, it connects to GitHub when it starts, only to read the latest version number and release notes.",
+      "privacy": "No photos, faces or project data are ever sent. Lumen keeps working offline if you say no.",
+      "later": "You can change this at any time in Settings.",
+      "yes": "Yes, check for updates",
+      "no": "No, thanks"
+    },
+    "setting": {
+      "title": "Updates",
+      "label": "Check for new versions when Lumen starts",
+      "help": "Lumen connects to GitHub only to read the latest version number and release notes. No photos, faces or project data are sent. If this is off, Lumen never connects to the internet."
+    },
+    "banner": {
+      "title": "A new version is available ({{version}})",
+      "notes": "What is new",
+      "download": "Download",
+      "later": "Later",
+      "openFailed": "Lumen could not open your browser. You can download the new version at lumen.orixdevs.com."
+    },
+    "saveFailed": "Your choice could not be saved. Please try again."
   },
   "job": {
     "scan": "looking for photos",

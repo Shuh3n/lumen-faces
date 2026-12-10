@@ -12,6 +12,7 @@ import { useSettingsStore } from "../../state/settings-store";
 import { CalibrationCard } from "../calibration/CalibrationCard";
 import { AppVersion } from "./AppVersion";
 import { HelpSection, PrivacySection } from "./PrivacyAndHelp";
+import { UpdateCheckSetting } from "./UpdateCheckSetting";
 
 const ENGINES: readonly EnginePreference[] = ["auto", "dml", "cpu"];
 
@@ -39,6 +40,9 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               ))}
             </RadioGroup>
           </fieldset>
+
+          {/* A privacy choice, so in plain sight and not under Advanced. */}
+          <UpdateCheckSetting />
 
           {/* Plain sight, not under Advanced: only meaningful with a project open. */}
           {projectOpen && (

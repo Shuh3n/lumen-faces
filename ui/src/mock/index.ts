@@ -12,6 +12,9 @@
 //   notes            the scan reports repeated photos and photos that left their folder
 //   purge-error      "Delete the face data" fails
 //   report-error     "Save a report" fails
+//   update-ask       first launch: the update-check question has not been answered yet
+//   update           the update check is on and finds version 9.9.9
+//   update-fail      opening the download page fails
 import type { Event } from "@tauri-apps/api/event";
 
 import {
@@ -40,6 +43,7 @@ import {
   type RootInfo,
   type RunStateDto,
   type ScanFinished,
+  type UpdateConsent,
 } from "../api";
 import { createMockReview } from "./review";
 
@@ -184,6 +188,9 @@ const state: MockState = {
   unnamed: [],
   unidentified: 0,
 };
+
+// Off by default so the app opens straight to the start screen; flags turn the prompts on.
+let updateConsent: UpdateConsent = flags.has("update-ask") ? "unanswered" : flags.has("update") ? "enabled" : "disabled";
 
 const now = Math.floor(Date.now() / 1000);
 let recent: RecentProject[] = [
@@ -689,6 +696,21 @@ const mockApi: Api = {
   },
   async dismissRecoveryNotice() {
     state.recovery = false;
+    return null;
+  },
+  async updateConsent() {
+    return updateConsent;
+  },
+  async setUpdateConsent(enabled: boolean) {
+    updateConsent = enabled ? "enabled" : "disabled";
+    return null;
+  },
+  async checkForUpdate() {
+    if (updateConsent !== "enabled" || !flags.has("update")) return null;
+    return { version: "9.9.9", notes: "Faster searches.\nA calmer review screen.\nSmall fixes." };
+  },
+  async openDownloadPage() {
+    if (flags.has("update-fail")) fail("cannot_open_page", "Lumen could not open your browser.");
     return null;
   },
   async purgeBiometrics() {

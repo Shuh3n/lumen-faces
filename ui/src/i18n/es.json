@@ -24,7 +24,7 @@
   },
   "projects": {
     "title": "Te damos la bienvenida a Lumen",
-    "subtitle": "Ordena las fotos de tu evento por persona. Todo se queda en esta computadora y nada sale de ella.",
+    "subtitle": "Ordena las fotos de tu evento por persona. Tus fotos y caras se quedan en esta computadora.",
     "new": "Proyecto nuevo",
     "newHint": "Empieza de cero para un evento nuevo",
     "open": "Abrir proyecto",
@@ -313,6 +313,29 @@
       "pickTitle": "Guardar el informe",
       "fileName": "informe-lumen.zip"
     }
+  },
+  "updates": {
+    "consent": {
+      "title": "¿Buscar nuevas versiones?",
+      "explain": "Lumen puede avisarte cuando haya una nueva versión. Para eso se conecta a GitHub al iniciar, solo para leer el número de la última versión y sus notas.",
+      "privacy": "Nunca se envían fotos, caras ni datos de tus proyectos. Si dices que no, Lumen sigue funcionando sin conexión.",
+      "later": "Puedes cambiarlo cuando quieras en Ajustes.",
+      "yes": "Sí, buscar actualizaciones",
+      "no": "No, gracias"
+    },
+    "setting": {
+      "title": "Actualizaciones",
+      "label": "Buscar nuevas versiones al iniciar Lumen",
+      "help": "Lumen se conecta a GitHub solo para leer el número de la última versión y sus notas. No se envían fotos, caras ni datos de tus proyectos. Si esto está desactivado, Lumen nunca se conecta a internet."
+    },
+    "banner": {
+      "title": "Hay una nueva versión ({{version}})",
+      "notes": "Novedades",
+      "download": "Descargar",
+      "later": "Más tarde",
+      "openFailed": "Lumen no pudo abrir tu navegador. Puedes descargar la nueva versión en lumen.orixdevs.com."
+    },
+    "saveFailed": "No se pudo guardar tu elección. Inténtalo de nuevo."
   },
   "job": {
     "scan": "buscando fotos",

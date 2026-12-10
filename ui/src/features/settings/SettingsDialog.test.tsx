@@ -8,7 +8,7 @@ import { useSettingsStore } from "../../state/settings-store";
 import { SettingsDialog } from "./SettingsDialog";
 
 function renderDialog() {
-  installBackend({ api: { projectSummary: async () => null } } as unknown as Backend);
+  installBackend({ api: { projectSummary: async () => null, updateConsent: async () => "disabled" } } as unknown as Backend);
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <SettingsDialog open onOpenChange={() => {}} />
@@ -35,5 +35,12 @@ describe("SettingsDialog low-power mode", () => {
     await userEvent.click(screen.getByRole("button", { name: "Advanced options" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Keep the computer usable" }));
     expect(useSettingsStore.getState().lowPower).toBe(true);
+  });
+});
+
+describe("SettingsDialog updates", () => {
+  it("offers the switch for the update check next to the language", async () => {
+    renderDialog();
+    expect(await screen.findByRole("checkbox", { name: "Check for new versions when Lumen starts" })).not.toBeChecked();
   });
 });

@@ -7,6 +7,7 @@ import { Reveal } from "./components/motion";
 import { ScreenLoading } from "./components/screen-loading";
 import { ProjectHome } from "./features/project/ProjectHome";
 import { ProjectsScreen } from "./features/projects/ProjectsScreen";
+import { UpdatePrompts } from "./features/updates/UpdatePrompts";
 import { toUserError } from "./lib/errors";
 import { useProjectSummary } from "./state/queries";
 import { useBackendEvents } from "./state/use-backend-events";
@@ -82,6 +83,7 @@ export function App() {
 
   return (
     <>
+      <UpdatePrompts />
       <Suspense fallback={<ScreenLoading />}>
         {/* A new screen fades in; the keyed wrapper restarts the animation on every change. */}
         <div key={screenKey} className="animate-fade">
