@@ -32,8 +32,9 @@ export function ShareStep({ summary, onReview }: ShareStepProps) {
 
   // Who gets how many photos only depends on the person asked for and on the answers given so far.
   const personId = choices.person?.id ?? null;
+  const includeUnidentified = choices.includeUnidentified;
   const previewQuery = useQuery({
-    queryKey: queryKeys.exportPreview({ personId, decisions: summary.decisions, language: i18n.language }),
+    queryKey: queryKeys.exportPreview({ personId, includeUnidentified, decisions: summary.decisions, language: i18n.language }),
     queryFn: () => api.exportPreview(toOptions({ ...choices, folders: true }, i18n.language)),
     retry: false,
     enabled: !exporting && job.exportResult === null,

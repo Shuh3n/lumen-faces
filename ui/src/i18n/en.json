@@ -270,7 +270,7 @@
       "saving": "Saving…",
       "unidentified_one": "Unidentified: {{count, number}} photo",
       "unidentified_other": "Unidentified: {{count, number}} photos",
-      "unidentifiedHelp": "People who appear in only a few photos, or whom Lumen could not tell apart. They get their own folder when you share.",
+      "unidentifiedHelp": "People who appear in only a few photos, or whom Lumen could not tell apart. When you share, their folder is optional.",
       "added_one": "{{name}} was added with {{count, number}} photo.",
       "added_other": "{{name}} was added with {{count, number}} photos.",
       "addedHelp": "They are now on your list of people and get their own folder when you share.",
@@ -451,6 +451,10 @@
       "hint": "One file per person, easy to send.",
       "split": "Split for email (25 MB)",
       "splitHint": "If it is large, it is cut into several files that each fit in an email."
+    },
+    "unidentified": {
+      "label": "Include the “Unidentified” folder",
+      "hint": "Photos with faces nobody recognized. They may be people who gave no reference photos or consent."
     },
     "nothingChosen": "Tick at least one option to continue.",
     "onlyOne": "Only {{name}}'s photos will be prepared.",

@@ -21,6 +21,11 @@ export interface ShareChoices {
   eventName: string;
   /** Only this person; everybody when `null`. */
   person: { id: number; name: string } | null;
+  /**
+   * Also make the folder of faces nobody identified. Off unless ticked: they may be people who
+   * gave no reference photo and no consent.
+   */
+  includeUnidentified: boolean;
 }
 
 /** A folder per person is what most people want; the rest is opt-in. */
@@ -33,6 +38,7 @@ export function defaultChoices(projectName: string): ShareChoices {
     splitZips: false,
     eventName: projectName,
     person: null,
+    includeUnidentified: false,
   };
 }
 
@@ -46,6 +52,7 @@ export function choicesFromOptions(options: ExportOptionsDto, projectName: strin
     splitZips: options.splitZips,
     eventName: options.eventName.trim() === "" ? projectName : options.eventName,
     person: null,
+    includeUnidentified: options.includeUnidentified === true,
   };
 }
 
@@ -63,6 +70,7 @@ export function toOptions(choices: ShareChoices, language?: string): ExportOptio
     splitZips: choices.zips && choices.splitZips,
     personId: choices.person?.id ?? null,
     eventName: choices.collages ? choices.eventName.trim() : "",
+    includeUnidentified: choices.includeUnidentified,
   };
 }
 

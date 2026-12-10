@@ -261,6 +261,24 @@ function Choices(props: ShareStepViewProps & { focusHeading: boolean }) {
           </label>
         </ChoiceCard>
 
+        <div className="flex min-h-11 items-start gap-3 px-1">
+          <Checkbox
+            id="share-unidentified"
+            checked={choices.includeUnidentified}
+            onCheckedChange={(value) => set({ includeUnidentified: value === true })}
+            aria-describedby="share-unidentified-hint"
+            className="mt-0.5"
+          />
+          <div>
+            <label htmlFor="share-unidentified" className="block cursor-pointer font-bold">
+              {t("share.unidentified.label")}
+            </label>
+            <p id="share-unidentified-hint" className="text-muted">
+              {t("share.unidentified.hint")}
+            </p>
+          </div>
+        </div>
+
         {showMissing && (
           <p id="share-missing" role="alert" className="font-semibold text-danger-ink">
             {t("share.nothingChosen")}

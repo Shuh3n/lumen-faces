@@ -38,6 +38,7 @@ describe("choices", () => {
       splitZips: false,
       eventName: "Camp 2026",
       person: null,
+      includeUnidentified: false,
     });
   });
 
@@ -70,6 +71,7 @@ describe("toOptions", () => {
       splitZips: false,
       personId: 7,
       eventName: "Camp",
+      includeUnidentified: false,
     });
   });
 
@@ -79,6 +81,19 @@ describe("toOptions", () => {
     expect(options.eventName).toBe("");
     expect(toOptions({ ...defaultChoices("Camp"), collages: true, eventName: "  Camp  " }).eventName).toBe("Camp");
     expect(toOptions({ ...defaultChoices("Camp"), zips: true, splitZips: true }).splitZips).toBe(true);
+  });
+
+  it("never includes the unidentified folder unless it was ticked", () => {
+    expect(defaultChoices("Camp").includeUnidentified).toBe(false);
+    expect(toOptions(defaultChoices("Camp")).includeUnidentified).toBe(false);
+    expect(toOptions({ ...defaultChoices("Camp"), includeUnidentified: true }).includeUnidentified).toBe(true);
+  });
+
+  it("remembers the unidentified choice of the last export, and reads an old one as off", () => {
+    const on = toOptions({ ...defaultChoices("Camp"), includeUnidentified: true });
+    expect(choicesFromOptions(on, "Camp").includeUnidentified).toBe(true);
+    const { includeUnidentified: _omitted, ...old } = on;
+    expect(choicesFromOptions(old, "Camp").includeUnidentified).toBe(false);
   });
 
   it("sends nobody in particular when exporting everyone", () => {
