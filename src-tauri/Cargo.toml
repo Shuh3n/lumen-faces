@@ -34,7 +34,7 @@ serde_json = "1"
 semver = "1"
 # Plain HTTPS GET for the optional update check. `native-tls` is Windows Schannel (the
 # system certificate store): no bundled root list and no extra crypto crates.
-ureq = { version = "3", default-features = false, features = ["native-tls"] }
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Power", "Win32_Foundation", "Win32_UI_Shell"] }

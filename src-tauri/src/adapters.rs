@@ -163,14 +163,15 @@ const MAX_RELEASE_BYTES: u64 = 1_000_000;
 
 impl GithubReleases {
     pub fn new(app_version: &str) -> Self {
-        use ureq::tls::{TlsConfig, TlsProvider};
+        use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(std::time::Duration::from_secs(8)))
             .user_agent(format!("LumenFaces/{app_version}"))
-            // The system certificate store (Windows Schannel).
+            // The system certificate store (Windows Schannel); no bundled list of root certificates.
             .tls_config(
                 TlsConfig::builder()
                     .provider(TlsProvider::NativeTls)
+                    .root_certs(RootCerts::PlatformVerifier)
                     .build(),
             )
             .build()
