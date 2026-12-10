@@ -21,14 +21,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/prepare-models
-      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Test the workspace (with the real models)
         run: cargo test --workspace --features lumen-cli/test-engine
-      # Library and binary code only: the dev example `similarity` still has clippy
-      # warnings, and `cargo fmt --check` fails in a few files, so fmt is not checked yet.
-      - name: Clippy
-        run: cargo clippy --workspace -- -D warnings
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy (all targets, including tests and examples)
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
   ui:
     name: UI tests and build
