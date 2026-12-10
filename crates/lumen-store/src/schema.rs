@@ -163,6 +163,34 @@ CREATE INDEX idx_export_items_run_status ON export_items(run_id, status, id);
 CREATE INDEX idx_export_items_target ON export_items(target_path, id);
 ";
 
+/// Schema v4 (unnamed people): an export item may belong to an unnamed person
+/// or to "unidentified", which are not rows of `people` (the export plan gives
+/// them negative ids). The `person_id` foreign key is dropped; the table is
+/// rebuilt because SQLite cannot drop a constraint in place.
+const V4: &str = "
+CREATE TABLE export_items_v4 (
+    id          INTEGER PRIMARY KEY,
+    run_id      INTEGER NOT NULL REFERENCES export_runs(id) ON DELETE CASCADE,
+    person_id   INTEGER NOT NULL,
+    kind        TEXT NOT NULL CHECK (kind IN ('file','collage','zip')),
+    seq         INTEGER NOT NULL,
+    target_path TEXT NOT NULL,
+    payload     TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    status      TEXT NOT NULL CHECK (status IN ('pending','done','failed')),
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    error       TEXT,
+    UNIQUE (run_id, target_path)
+);
+INSERT INTO export_items_v4
+    SELECT id, run_id, person_id, kind, seq, target_path, payload, fingerprint, status, attempts, error
+    FROM export_items;
+DROP TABLE export_items;
+ALTER TABLE export_items_v4 RENAME TO export_items;
+CREATE INDEX idx_export_items_run_status ON export_items(run_id, status, id);
+CREATE INDEX idx_export_items_target ON export_items(target_path, id);
+";
+
 /// All migrations, in order.
 pub(crate) const MIGRATIONS: &[Migration] = &[
     Migration {
@@ -176,6 +204,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 3,
         sql: V3,
+    },
+    Migration {
+        version: 4,
+        sql: V4,
     },
 ];
 
@@ -336,9 +368,9 @@ mod tests {
         let (_d, path, backups) = temp_db();
         let mut conn = open_connection(&path).expect("open");
         let report = migrate(&mut conn, MIGRATIONS, &backups).expect("migrate");
-        assert_eq!((report.from_version, report.to_version), (0, 3));
+        assert_eq!((report.from_version, report.to_version), (0, 4));
         assert_eq!(report.backup, None);
-        assert_eq!(user_version(&conn).expect("version"), 3);
+        assert_eq!(user_version(&conn).expect("version"), 4);
         assert!(backup_files(&backups).is_empty());
         for table in [
             "meta",
@@ -383,7 +415,7 @@ mod tests {
         }
         let mut conn = open_connection(&path).expect("reopen");
         let report = migrate(&mut conn, MIGRATIONS, &backups).expect("migrate again");
-        assert_eq!((report.from_version, report.to_version), (3, 3));
+        assert_eq!((report.from_version, report.to_version), (4, 4));
         assert_eq!(report.backup, None);
         assert!(backup_files(&backups).is_empty());
     }
@@ -440,7 +472,7 @@ mod tests {
         }
         let mut conn = open_connection(&path).expect("reopen");
         let report = migrate(&mut conn, MIGRATIONS, &backups).expect("upgrade");
-        assert_eq!((report.from_version, report.to_version), (1, 3));
+        assert_eq!((report.from_version, report.to_version), (1, 4));
         let backup = report.backup.expect("a backup must be taken");
         let old = Connection::open(&backup).expect("open backup");
         assert_eq!(user_version(&old).expect("version"), 1);
@@ -505,7 +537,7 @@ mod tests {
     }
 
     #[test]
-    fn a_v2_database_is_backed_up_and_upgraded_to_v3_keeping_its_data() {
+    fn a_v2_database_is_backed_up_and_upgraded_keeping_its_data() {
         let (_d, path, backups) = temp_db();
         {
             let mut conn = open_connection(&path).expect("open");
@@ -515,7 +547,7 @@ mod tests {
         }
         let mut conn = open_connection(&path).expect("reopen");
         let report = migrate(&mut conn, MIGRATIONS, &backups).expect("upgrade");
-        assert_eq!((report.from_version, report.to_version), (2, 3));
+        assert_eq!((report.from_version, report.to_version), (2, 4));
         let backup = report.backup.expect("a backup must be taken");
         let old = Connection::open(&backup).expect("open backup");
         assert_eq!(user_version(&old).expect("version"), 2);
@@ -558,6 +590,84 @@ mod tests {
     }
 
     #[test]
+    fn v4_lets_export_items_belong_to_unnamed_people_and_keeps_v3_items() {
+        let (_d, path, backups) = temp_db();
+        {
+            let mut conn = open_connection(&path).expect("open");
+            migrate(&mut conn, &MIGRATIONS[..3], &backups).expect("v3 only");
+            conn.execute_batch(
+                "INSERT INTO people(id, name) VALUES (1, 'Ana');
+                 INSERT INTO export_runs(id, out_dir, options, created_at) VALUES (1, 'o', '', 0);
+                 INSERT INTO export_items(run_id, person_id, kind, seq, target_path, payload, fingerprint, status, attempts, error)
+                    VALUES (1, 1, 'file', 0, 'Ana/a.jpg', '1', 'f', 'failed', 2, 'boom');",
+            )
+            .expect("seed v3");
+            assert!(
+                conn.execute(
+                    "INSERT INTO export_items(run_id, person_id, kind, seq, target_path, payload, fingerprint, status)
+                     VALUES (1, -2, 'file', 0, 'Persona A/a.jpg', '1', 'f', 'pending')",
+                    [],
+                )
+                .is_err(),
+                "v3 requires a real person"
+            );
+        }
+        let mut conn = open_connection(&path).expect("reopen");
+        let report = migrate(&mut conn, MIGRATIONS, &backups).expect("upgrade");
+        assert_eq!((report.from_version, report.to_version), (3, 4));
+        let (person, status, attempts, error): (i64, String, i64, String) = conn
+            .query_row(
+                "SELECT person_id, status, attempts, error FROM export_items WHERE target_path = 'Ana/a.jpg'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .expect("old item survives");
+        assert_eq!((person, status.as_str(), attempts, error.as_str()), (1, "failed", 2, "boom"));
+        conn.execute_batch(
+            "INSERT INTO export_items(run_id, person_id, kind, seq, target_path, payload, fingerprint, status)
+                VALUES (1, -2, 'file', 0, 'Persona A/a.jpg', '1', 'f', 'pending');",
+        )
+        .expect("a synthetic person id is accepted");
+        assert!(
+            conn.execute(
+                "INSERT INTO export_items(run_id, person_id, kind, seq, target_path, payload, fingerprint, status)
+                 VALUES (1, -3, 'file', 1, 'Persona A/a.jpg', '2', 'f', 'pending')",
+                [],
+            )
+            .is_err(),
+            "one item per target in a run"
+        );
+        assert!(
+            conn.execute(
+                "INSERT INTO export_items(run_id, person_id, kind, seq, target_path, payload, fingerprint, status)
+                 VALUES (1, -3, 'tarball', 1, 'x', '', 'f', 'pending')",
+                [],
+            )
+            .is_err(),
+            "unknown kinds are rejected"
+        );
+        assert!(
+            conn.execute(
+                "INSERT INTO export_items(run_id, person_id, kind, seq, target_path, payload, fingerprint, status)
+                 VALUES (99, 1, 'file', 1, 'y', '', 'f', 'pending')",
+                [],
+            )
+            .is_err(),
+            "items still belong to a run"
+        );
+        for index in ["idx_export_items_run_status", "idx_export_items_target"] {
+            let n: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name=?1",
+                    [index],
+                    |r| r.get(0),
+                )
+                .expect("query");
+            assert_eq!(n, 1, "missing index {index}");
+        }
+    }
+
+    #[test]
     fn each_migration_runs_in_a_transaction_and_failure_rolls_back() {
         let (_d, path, backups) = temp_db();
         let mut conn = open_connection(&path).expect("open");
@@ -566,13 +676,14 @@ mod tests {
             MIGRATIONS[0],
             MIGRATIONS[1],
             MIGRATIONS[2],
+            MIGRATIONS[3],
             Migration {
-                version: 4,
+                version: 5,
                 sql: "CREATE TABLE half_done(x); INSERT INTO no_such_table VALUES (1);",
             },
         ];
         assert!(migrate(&mut conn, &broken, &backups).is_err());
-        assert_eq!(user_version(&conn).expect("version"), 3);
+        assert_eq!(user_version(&conn).expect("version"), 4);
         let n: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE name='half_done'",
@@ -581,7 +692,7 @@ mod tests {
             )
             .expect("query");
         assert_eq!(n, 0, "failed migration must leave no partial schema");
-        // A pre-migration backup of the v3 database was still taken.
+        // A pre-migration backup of the v4 database was still taken.
         assert_eq!(backup_files(&backups).len(), 1);
     }
 
