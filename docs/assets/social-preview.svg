@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="t-s d-s">
+  <title id="t-s">Lumen Faces: find everyone in your event photos, privately, on your own PC</title>
+  <desc id="d-s">Banner with the Lumen Faces wordmark and tagline on a deep teal background, next to an abstract camera aperture glowing gold with soft rays and a constellation of dots. Chips read: 100% offline, No AI training, Open source.</desc>
+  <defs>
+    <linearGradient id="bg-s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b2f2e"/><stop offset="1" stop-color="#06201f"/></linearGradient>
+    <radialGradient id="halo-s" cx="990" cy="320" r="375" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#f4b942" stop-opacity="0.42"/><stop offset="0.45" stop-color="#f4b942" stop-opacity="0.10"/><stop offset="1" stop-color="#f4b942" stop-opacity="0"/></radialGradient>
+    <radialGradient id="core-s" cx="990" cy="320" r="55" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff4d6"/><stop offset="0.45" stop-color="#f4b942"/><stop offset="1" stop-color="#d9962b"/></radialGradient>
+    <radialGradient id="ray-s" cx="990" cy="320" r="412.5" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fde7b0" stop-opacity="0.38"/><stop offset="1" stop-color="#fde7b0" stop-opacity="0"/></radialGradient>
+    <clipPath id="clip-s"><rect width="1280" height="640" rx="0"/></clipPath>
+  </defs>
+  <g clip-path="url(#clip-s)">
+    <rect width="1280" height="640" fill="url(#bg-s)"/>
+    <rect width="1280" height="640" fill="url(#halo-s)"/>
+    <g fill="url(#ray-s)"><path d="M990 320 L1401.2 353.1 L1394.4 401.5Z"/><path d="M990 320 L1265.1 468.2 L1253 488.8Z"/><path d="M990 320 L1257.3 634.1 L1218.3 663.6Z"/><path d="M990 320 L1079.8 619.3 L1056.6 625.3Z"/><path d="M990 320 L956.9 731.2 L908.5 724.4Z"/><path d="M990 320 L841.8 595.1 L821.2 583Z"/><path d="M990 320 L675.9 587.3 L646.4 548.3Z"/><path d="M990 320 L690.7 409.8 L684.7 386.6Z"/><path d="M990 320 L578.8 286.9 L585.6 238.5Z"/><path d="M990 320 L714.9 171.8 L727 151.2Z"/><path d="M990 320 L722.7 5.9 L761.7 -23.6Z"/><path d="M990 320 L900.2 20.7 L923.4 14.7Z"/><path d="M990 320 L1023.1 -91.2 L1071.5 -84.4Z"/><path d="M990 320 L1138.2 44.9 L1158.8 57Z"/><path d="M990 320 L1304.1 52.7 L1333.6 91.7Z"/><path d="M990 320 L1289.3 230.2 L1295.3 253.4Z"/></g>
+    <g stroke="#5fc7c0" stroke-opacity="0.35" stroke-width="1.5"><line x1="740" y1="92" x2="820" y2="164"/><line x1="820" y1="164" x2="782" y2="300"/><line x1="782" y1="300" x2="850" y2="400"/><line x1="820" y1="164" x2="905" y2="70"/><line x1="905" y1="70" x2="1120" y2="62"/><line x1="1120" y1="62" x2="1190" y2="150"/><line x1="1190" y1="150" x2="1226" y2="300"/><line x1="1226" y1="300" x2="1160" y2="430"/><line x1="1160" y1="430" x2="1090" y2="500"/><line x1="1090" y1="500" x2="960" y2="520"/><line x1="850" y1="400" x2="960" y2="520"/><line x1="1190" y1="150" x2="1236" y2="210"/><line x1="1236" y1="210" x2="1226" y2="300"/></g>
+    <circle cx="740" cy="92" r="3.6" fill="#bfe3df"/><circle cx="820" cy="164" r="3.6" fill="#bfe3df"/><circle cx="782" cy="300" r="5.5" fill="#f4b942"/><circle cx="782" cy="300" r="11" fill="#f4b942" opacity="0.18"/><circle cx="850" cy="400" r="3.6" fill="#bfe3df"/><circle cx="905" cy="70" r="5.5" fill="#f4b942"/><circle cx="905" cy="70" r="11" fill="#f4b942" opacity="0.18"/><circle cx="1120" cy="62" r="3.6" fill="#bfe3df"/><circle cx="1190" cy="150" r="5.5" fill="#f4b942"/><circle cx="1190" cy="150" r="11" fill="#f4b942" opacity="0.18"/><circle cx="1226" cy="300" r="3.6" fill="#bfe3df"/><circle cx="1160" cy="430" r="3.6" fill="#bfe3df"/><circle cx="1090" cy="500" r="5.5" fill="#f4b942"/><circle cx="1090" cy="500" r="11" fill="#f4b942" opacity="0.18"/><circle cx="960" cy="520" r="3.6" fill="#bfe3df"/><circle cx="1236" cy="210" r="3.6" fill="#bfe3df"/>
+    <circle cx="990" cy="320" r="187.5" fill="none" stroke="#5fc7c0" stroke-opacity="0.35" stroke-width="2"/>
+    <circle cx="990" cy="320" r="155" fill="#0b2f2e" fill-opacity="0.55" stroke="#5fc7c0" stroke-width="15"/>
+    <g stroke="#5fc7c0" stroke-opacity="0.85" stroke-width="3.8" stroke-linecap="round"><line x1="1130" y1="320" x2="1004.9" y2="375.5"/><line x1="1060" y1="441.2" x2="949.3" y2="360.7"/><line x1="920" y1="441.2" x2="934.5" y2="305.1"/><line x1="850" y1="320" x2="975.1" y2="264.5"/><line x1="920" y1="198.8" x2="1030.7" y2="279.3"/><line x1="1060" y1="198.8" x2="1045.5" y2="334.9"/></g>
+    <circle cx="990" cy="320" r="55" fill="url(#core-s)"/>
+    <path d="M1100 185Q1102.4 202.6 1120 205Q1102.4 207.4 1100 225Q1097.6 207.4 1080 205Q1097.6 202.6 1100 185Z" fill="#fde7b0"/>
+    <g font-family="'Segoe UI','Helvetica Neue',Arial,system-ui,sans-serif">
+      <text x="80" y="262" font-size="104" font-weight="700" letter-spacing="-1" fill="#f2ebdf">Lumen <tspan fill="#f4b942">Faces</tspan></text>
+      <text x="82" y="316.4" font-size="32" fill="#bfe3df">Find everyone in your event photos.</text>
+      <text x="82" y="354.8" font-size="32" fill="#bfe3df">Privately, on your own PC.</text>
+      <g><rect x="80" y="430" width="172" height="44" rx="22" fill="#123f3d" stroke="#5fc7c0" stroke-opacity="0.55" stroke-width="1.5"/><circle cx="102" cy="452" r="5" fill="#f4b942"/><text x="116" y="459" font-size="19" font-weight="600" fill="#f2ebdf">100% offline</text></g><g><rect x="266" y="430" width="186" height="44" rx="22" fill="#123f3d" stroke="#5fc7c0" stroke-opacity="0.55" stroke-width="1.5"/><circle cx="288" cy="452" r="5" fill="#f4b942"/><text x="302" y="459" font-size="19" font-weight="600" fill="#f2ebdf">No AI training</text></g><g><rect x="466" y="430" width="168" height="44" rx="22" fill="#123f3d" stroke="#5fc7c0" stroke-opacity="0.55" stroke-width="1.5"/><circle cx="488" cy="452" r="5" fill="#f4b942"/><text x="502" y="459" font-size="19" font-weight="600" fill="#f2ebdf">Open source</text></g>
+    </g>
+  </g>
+</svg>
