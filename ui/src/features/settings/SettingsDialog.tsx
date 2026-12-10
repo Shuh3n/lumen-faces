@@ -50,7 +50,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 
           <Collapsible>
             <CollapsibleTrigger className="-ml-2 text-lg">{t("settings.advanced")}</CollapsibleTrigger>
-            <CollapsibleContent className="mt-3 space-y-3">
+            <CollapsibleContent className="mt-3 space-y-4 rounded-md border border-border bg-sunken p-4">
               <p className="text-muted">{t("settings.advancedHint")}</p>
               <fieldset className="space-y-2">
                 <legend className="mb-1 font-bold">{t("settings.engine")}</legend>
@@ -64,7 +64,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                     <Choice key={choice} id={`engine-${choice}`} value={choice} label={t(`settings.engineOptions.${choice}`)} />
                   ))}
                 </RadioGroup>
-                <label htmlFor="low-power" className="flex min-h-11 items-center gap-3 rounded-md px-2 hover:bg-sunken">
+                <label htmlFor="low-power" className="flex min-h-11 items-center gap-3 rounded-md px-2 transition-interactive hover:bg-primary-soft">
                   <Checkbox id="low-power" checked={lowPower} onCheckedChange={(checked) => setLowPower(checked === true)} />
                   <span className="font-bold">{t("settings.lowPower")}</span>
                 </label>
@@ -86,7 +86,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 /** The whole row is the click target (>= 44 px), not just the 24 px dot. */
 function Choice({ id, value, label }: { id: string; value: string; label: string }) {
   return (
-    <label htmlFor={id} className="flex min-h-11 items-center gap-3 rounded-md px-2 hover:bg-sunken">
+    <label htmlFor={id} className="flex min-h-11 items-center gap-3 rounded-md px-2 transition-interactive hover:bg-primary-soft">
       <RadioItem id={id} value={value} />
       <span>{label}</span>
     </label>
