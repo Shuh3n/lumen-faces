@@ -27,14 +27,38 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
     "targets": ["nsis"],
+    "publisher": "Lumen Faces",
+    "copyright": "Copyright (c) Lumen Faces contributors. MIT License.",
+    "category": "Photography",
+    "shortDescription": "Sort event photos by person, offline.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "resources": {
+      "../models/face_detection_yunet_2023mar.onnx": "models/face_detection_yunet_2023mar.onnx",
+      "../models/auraface_glintr100_fp16.onnx": "models/auraface_glintr100_fp16.onnx",
+      "../models/auraface_glintr100_fp16_b8.onnx": "models/auraface_glintr100_fp16_b8.onnx",
+      "bundle/DirectML.dll": "DirectML.dll",
+      "../LICENSE": "LICENSE",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "embedBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English", "Spanish"],
+        "displayLanguageSelector": false,
+        "startMenuFolder": "Lumen Faces",
+        "license": "../LICENSE",
+        "installerIcon": "icons/icon.ico",
+        "compression": "lzma"
+      }
+    }
   }
 }

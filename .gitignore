@@ -19,3 +19,4 @@ Thumbs.db
 
 # Local agent tooling
 /.atl/
+/src-tauri/bundle/
