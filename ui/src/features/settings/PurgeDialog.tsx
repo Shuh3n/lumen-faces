@@ -2,6 +2,7 @@ import { ShieldCheck } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Reveal } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
@@ -105,7 +106,7 @@ export function PurgeDialog({ open, status, result, errorMessage, onConfirm, onC
               <p className="font-bold">{t("privacy.purge.irreversible")}</p>
             </div>
 
-            <label htmlFor="purge-agree" className="mt-5 flex min-h-11 items-start gap-3 rounded-md bg-sunken p-4">
+            <label htmlFor="purge-agree" className="mt-5 flex min-h-11 items-start gap-3 rounded-md border-2 border-transparent bg-sunken p-4 transition-interactive hover:border-primary hover:bg-primary-soft">
               <Checkbox
                 ref={checkbox}
                 id="purge-agree"
@@ -120,16 +121,16 @@ export function PurgeDialog({ open, status, result, errorMessage, onConfirm, onC
               />
               <span>{t("privacy.purge.checkbox")}</span>
             </label>
-            {missing && !agreed && (
+            <Reveal show={missing && !agreed}>
               <p id="purge-error" role="alert" className="mt-2 font-semibold text-danger-ink">
                 {t("privacy.purge.mustTick")}
               </p>
-            )}
-            {status === "error" && (
+            </Reveal>
+            <Reveal show={status === "error"}>
               <p role="alert" className="mt-3 font-semibold text-danger-ink">
                 {errorMessage || t("errors.generic")}
               </p>
-            )}
+            </Reveal>
 
             <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <Button variant="danger" onClick={submit} disabled={working}>

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../../api";
 import { BusyNote } from "../../components/busy-note";
 import { ErrorBanner } from "../../components/error-banner";
+import { Reveal } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
 import { Spinner } from "../../components/ui/spinner";
@@ -55,14 +56,16 @@ export function CalibrationCardView({
       <p>{state.customized ? t("calibration.usingAdjusted") : t("calibration.usingStandard")}</p>
       <p>{t(`calibration.${state.change}`)}</p>
 
-      {error && <ErrorBanner error={error} onDismiss={onDismissError} />}
-      {working && (
+      <Reveal show={Boolean(error)}>{error && <ErrorBanner error={error} onDismiss={onDismissError} />}</Reveal>
+      <Reveal show={working}>
         <p className="flex items-center gap-2 font-semibold" role="status">
           <Spinner className="size-5" />
           {t("calibration.working")}
         </p>
-      )}
-      {done && !working && <Callout tone="success">{t(done === "applied" ? "calibration.applied" : "calibration.restored")}</Callout>}
+      </Reveal>
+      <Reveal show={Boolean(done) && !working}>
+        <Callout tone="success">{t(done === "applied" ? "calibration.applied" : "calibration.restored")}</Callout>
+      </Reveal>
 
       <div className="flex flex-wrap gap-3">
         {state.change !== "same" && (
@@ -76,8 +79,12 @@ export function CalibrationCardView({
           </Button>
         )}
       </div>
-      {state.change !== "same" && <p className="text-muted">{t("calibration.applyHelp")}</p>}
-      {busy && !working && <BusyNote job={busyJob} />}
+      <Reveal show={state.change !== "same"}>
+        <p className="text-muted">{t("calibration.applyHelp")}</p>
+      </Reveal>
+      <Reveal show={busy && !working}>
+        <BusyNote job={busyJob} />
+      </Reveal>
     </section>
   );
 }

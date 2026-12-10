@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, pickSaveFile } from "../../api";
+import { Reveal } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
 import { Spinner } from "../../components/ui/spinner";
@@ -105,8 +106,12 @@ export function HelpSection() {
         {state === "saving" ? <Spinner className="size-5" /> : <LifeBuoy aria-hidden />}
         {state === "saving" ? t("settings.help.saving") : t("settings.help.save")}
       </Button>
-      {state === "saved" && <Callout tone="success">{t("settings.help.saved")}</Callout>}
-      {state === "failed" && <Callout tone="error">{message ?? t("settings.help.failed")}</Callout>}
+      <Reveal show={state === "saved"}>
+        <Callout tone="success">{t("settings.help.saved")}</Callout>
+      </Reveal>
+      <Reveal show={state === "failed"}>
+        <Callout tone="error">{message ?? t("settings.help.failed")}</Callout>
+      </Reveal>
     </section>
   );
 }
