@@ -623,7 +623,7 @@ const mockApi: Api = {
         name: `${spanish ? "Persona" : "Person"} ${letterOf(i)}`,
         photoCount: group.photoCount,
       })),
-      ...(state.unidentified > 0
+      ...(options.includeUnidentified === true && state.unidentified > 0
         ? [{ personId: -1, name: spanish ? "Sin identificar" : "Unidentified", photoCount: state.unidentified }]
         : []),
     ].filter((person) => options.personId == null || options.personId === person.personId);
