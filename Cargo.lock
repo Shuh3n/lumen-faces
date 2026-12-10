@@ -2282,7 +2282,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lumen-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
  "lumen-core",
@@ -2308,7 +2308,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -2327,7 +2327,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "crossbeam-channel",
@@ -2336,7 +2336,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "fast_image_resize",
@@ -2353,7 +2353,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-export"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "blake3",
@@ -2369,7 +2369,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-ingest"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "lumen-core",
  "lumen-store",
@@ -2380,7 +2380,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crc32fast",
  "lumen-core",
@@ -2399,7 +2399,7 @@ checksum = "e20f57f9918e5bd7bc58c22cdd70a6afc7375d4dd9683af5f2b34bd3d2bba619"
 
 [[package]]
 name = "m0-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
