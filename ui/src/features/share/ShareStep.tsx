@@ -17,7 +17,7 @@ interface ShareStepProps {
 }
 
 export function ShareStep({ summary, onReview }: ShareStepProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const job = useJobStore();
   const last = useLastExport();
@@ -33,8 +33,8 @@ export function ShareStep({ summary, onReview }: ShareStepProps) {
   // Who gets how many photos only depends on the person asked for and on the answers given so far.
   const personId = choices.person?.id ?? null;
   const previewQuery = useQuery({
-    queryKey: queryKeys.exportPreview({ personId, decisions: summary.decisions }),
-    queryFn: () => api.exportPreview(toOptions({ ...choices, folders: true })),
+    queryKey: queryKeys.exportPreview({ personId, decisions: summary.decisions, language: i18n.language }),
+    queryFn: () => api.exportPreview(toOptions({ ...choices, folders: true }, i18n.language)),
     retry: false,
     enabled: !exporting && job.exportResult === null,
     staleTime: 0,
@@ -67,7 +67,7 @@ export function ShareStep({ summary, onReview }: ShareStepProps) {
   async function choose() {
     const folder = await pickFolder(t("share.pickTitle"));
     if (!folder) return;
-    await begin(folder, toOptions(choices));
+    await begin(folder, toOptions(choices, i18n.language));
   }
 
   const jobError = job.error?.job === "export" ? job.error.error : null;

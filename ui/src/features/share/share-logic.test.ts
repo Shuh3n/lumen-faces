@@ -49,6 +49,12 @@ describe("choices", () => {
 });
 
 describe("toOptions", () => {
+  it("tells the backend the language of the screen, for the folders of the people nobody named", () => {
+    expect(toOptions(defaultChoices("Camp"), "es").language).toBe("es");
+    expect(toOptions(defaultChoices("Camp"), "en-US").language).toBe("en-US");
+    expect("language" in toOptions(defaultChoices("Camp"))).toBe(false);
+  });
+
   it("sends what is ticked and the person, if one was chosen", () => {
     const options = toOptions({
       ...defaultChoices("Camp"),

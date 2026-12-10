@@ -49,9 +49,13 @@ export function choicesFromOptions(options: ExportOptionsDto, projectName: strin
   };
 }
 
-/** What is sent to the backend. Options that do not apply to what is ticked are switched off. */
-export function toOptions(choices: ShareChoices): ExportOptionsDto {
+/**
+ * What is sent to the backend. Options that do not apply to what is ticked are switched off.
+ * `language` is the one of the screen: it names the folders of the people nobody named.
+ */
+export function toOptions(choices: ShareChoices, language?: string): ExportOptionsDto {
   return {
+    ...(language ? { language } : {}),
     folders: choices.folders,
     collages: choices.collages,
     zips: choices.zips,
