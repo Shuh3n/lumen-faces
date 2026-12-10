@@ -6,6 +6,8 @@ Enroll each attendee with a few reference photos. Lumen Faces finds them in ever
 
 > **Status:** first release candidate (0.1.0). The design and decisions are in [docs/PLAN.md](docs/PLAN.md).
 
+> **New to Lumen Faces, or a family member or organizer?** Read the plain-language guide, with privacy, how it works and legal notices: [docs/ABOUT.md](docs/ABOUT.md) (English) · [docs/ACERCA-DE.md](docs/ACERCA-DE.md) (Español).
+
 ## Highlights
 
 - **100% offline.** No accounts, no cloud, no network calls.
