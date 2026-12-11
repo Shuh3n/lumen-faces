@@ -806,6 +806,24 @@ impl SqliteStore {
         })
     }
 
+    /// Forgets one reference photo of a person (found by its content). The photo file is not
+    /// touched. Returns whether there was such a photo.
+    pub fn remove_enrollment_sample(
+        &self,
+        person: PersonId,
+        key: &ContentKey,
+    ) -> Result<bool, StoreError> {
+        self.write(|tx| {
+            let removed = tx
+                .execute(
+                    q::SAMPLE_DELETE_BY_KEY,
+                    params![person.0, key.as_bytes().as_slice()],
+                )
+                .map_err(db("delete enrollment sample"))?;
+            Ok(removed > 0)
+        })
+    }
+
     /// The folder of a root.
     pub fn root_path(&self, id: RootId) -> Result<PathBuf, StoreError> {
         self.read(|conn| {

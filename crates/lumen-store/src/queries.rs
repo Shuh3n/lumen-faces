@@ -81,6 +81,8 @@ pub(crate) const PERSON_SET_REF: &str = "UPDATE people SET external_ref = ?2 WHE
 pub(crate) const PERSON_EXISTS: &str = "SELECT 1 FROM people WHERE id = ?1";
 pub(crate) const SAMPLE_KEY_EXISTS: &str =
     "SELECT 1 FROM enrollment_samples WHERE person_id = ?1 AND content_key = ?2";
+pub(crate) const SAMPLE_DELETE_BY_KEY: &str =
+    "DELETE FROM enrollment_samples WHERE person_id = ?1 AND content_key = ?2";
 pub(crate) const SAMPLE_INSERT_KEYED: &str =
     "INSERT OR IGNORE INTO enrollment_samples(person_id, source, embedding, model_id, created_at, content_key)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6)";

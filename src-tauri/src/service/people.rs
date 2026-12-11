@@ -7,11 +7,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use lumen_core::enrollment::EnrollmentStore;
 use lumen_engine::FastPhotoDecoder;
 use lumen_engine::thumbs::photo_thumbnail;
 use lumen_ingest::enrollment_folder::{
     EnrollmentLayout, PersonFolder, list_images, parse_person_folder,
 };
+use lumen_ingest::scan::hash_file;
 
 use super::error::AppError;
 use super::types::{JobKind, PersonPhotosDto};
@@ -50,6 +52,68 @@ impl AppService {
 }
 
 impl AppService {
+    /// Adds photos to a person and/or removes some of theirs (at least one must remain).
+    /// Added photos are learned in the background (`enroll-*` events); removed ones stop
+    /// counting at once and the photos are sorted again.
+    pub fn update_person_photos(
+        &self,
+        name: &str,
+        add: &[PathBuf],
+        remove: &[PathBuf],
+    ) -> Result<(), AppError> {
+        let project = self.project()?;
+        self.ensure_idle()?;
+        let name = clean_name(name);
+        let (id, dir) = person_folder(&project.dir().join(PEOPLE_DIR), &name)?;
+        if !dir.is_dir() {
+            return Err(AppError::person_not_found());
+        }
+        let add: Vec<&PathBuf> = add.iter().filter(|p| is_photo(p)).collect();
+        let current = list_images(&dir).map_err(|_| AppError::files())?;
+        let mut doomed: Vec<PathBuf> = Vec::new();
+        for wanted in remove {
+            let wanted = fs::canonicalize(wanted).map_err(|_| AppError::folder_not_found())?;
+            let found = current
+                .iter()
+                .find(|c| fs::canonicalize(c).is_ok_and(|c| c == wanted))
+                .ok_or_else(AppError::folder_not_allowed)?;
+            if !doomed.contains(found) {
+                doomed.push(found.clone());
+            }
+        }
+        if current.len() - doomed.len() + add.len() == 0 {
+            return Err(AppError::last_photo());
+        }
+        for image in &add {
+            copy_unique(image, &dir)?;
+        }
+        if !doomed.is_empty() {
+            let _slot = self.inline_job(JobKind::Privacy)?;
+            let store = project.store();
+            if let Some(person) = store.find_person_for_folder(&id, &name)? {
+                for path in &doomed {
+                    if let Ok(key) = hash_file(path) {
+                        store.remove_enrollment_sample(person, &key)?;
+                    }
+                }
+            }
+            for path in &doomed {
+                fs::remove_file(path).map_err(|_| AppError::files())?;
+            }
+            self.rematch_now(&project)?;
+        }
+        if add.is_empty() {
+            return Ok(());
+        }
+        let layout = EnrollmentLayout {
+            people: vec![(PersonFolder { id, name }, dir)],
+            skipped: Vec::new(),
+        };
+        self.spawn_job(JobKind::Enroll, None, vec![], move |inner, project| {
+            jobs::enroll(inner, project, layout)
+        })
+    }
+
     /// The people who have reference photos inside the project, with those photos.
     pub fn people_photos(&self) -> Result<Vec<PersonPhotosDto>, AppError> {
         let project = self.project()?;

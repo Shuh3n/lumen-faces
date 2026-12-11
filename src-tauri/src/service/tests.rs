@@ -1108,6 +1108,42 @@ fn adding_a_person_copies_their_photos_into_the_project_and_enrolls_them() {
     );
     h.service.open_project_folder().expect("open");
 
+    // Photos can be taken away, but never the last one, and only from that person's own folder.
+    let photos: Vec<PathBuf> = listed[0].photos.iter().map(PathBuf::from).collect();
+    h.service
+        .update_person_photos("Ana Perez", &[], &photos[..1])
+        .expect("remove one");
+    assert!(!photos[0].exists());
+    assert!(
+        source.join("img_000.jpg").exists(),
+        "originals are left alone"
+    );
+    assert_eq!(h.service.people_photos().expect("list")[0].photos.len(), 3);
+    assert_eq!(
+        h.service
+            .update_person_photos("Ana Perez", &[], &photos[1..])
+            .unwrap_err()
+            .code,
+        "last_photo"
+    );
+    assert_eq!(
+        h.service
+            .update_person_photos("Ana Perez", &[], &[source.join("img_000.jpg")])
+            .unwrap_err()
+            .code,
+        "folder_not_allowed"
+    );
+    // Swapping in one go: the new photo arrives while the old one leaves.
+    let more = h.tmp.path().join("more");
+    write_photos(&more, 1, 9000);
+    h.service
+        .update_person_photos("Ana Perez", &[more.join("img_000.jpg")], &photos[1..2])
+        .expect("swap");
+    h.wait_slot();
+    let after = h.service.people_photos().expect("list");
+    assert_eq!(after[0].photos.len(), 3);
+    assert!(!photos[1].exists());
+
     // Forgetting the face data forgets the copied photos as well.
     h.service.purge_biometrics().expect("purge");
     assert!(!h.project_dir("p").join("people").exists());

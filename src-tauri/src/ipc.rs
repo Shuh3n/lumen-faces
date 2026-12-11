@@ -4,7 +4,7 @@
 //! return its [`AppError`]. `tauri-specta` turns the signatures into
 //! `ui/src/bindings.ts`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager, State};
 use tauri_specta::{Builder, ErrorHandlingMode, Event, collect_commands, collect_events};
@@ -170,6 +170,21 @@ async fn add_person(
 #[tauri::command]
 async fn people_photos(service: State<'_, AppService>) -> Result<Vec<PersonPhotosDto>, AppError> {
     blocking(&service, AppService::people_photos).await
+}
+
+#[tauri::command]
+async fn update_person_photos(
+    service: State<'_, AppService>,
+    name: String,
+    add: Vec<String>,
+    remove: Vec<String>,
+) -> Result<(), AppError> {
+    blocking(&service, move |s| {
+        let add: Vec<PathBuf> = add.into_iter().map(PathBuf::from).collect();
+        let remove: Vec<PathBuf> = remove.into_iter().map(PathBuf::from).collect();
+        s.update_person_photos(&name, &add, &remove)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -474,6 +489,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             enroll_folder,
             add_person,
             people_photos,
+            update_person_photos,
             preview_image,
             open_project_folder,
             start_processing,

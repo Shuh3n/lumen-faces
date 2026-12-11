@@ -33,6 +33,7 @@ pub mod code {
     pub const PERSON_NOT_FOUND: &str = "person_not_found";
     pub const NAME_REQUIRED: &str = "name_required";
     pub const NO_IMAGES: &str = "no_images";
+    pub const LAST_PHOTO: &str = "last_photo";
     pub const UNNAMED_NOT_FOUND: &str = "unnamed_not_found";
     pub const FOLDER_NOT_ALLOWED: &str = "folder_not_allowed";
     pub const CANNOT_OPEN_FOLDER: &str = "cannot_open_folder";
@@ -192,6 +193,14 @@ impl AppError {
         )
     }
 
+    /// Removing a photo would leave the person without any.
+    pub fn last_photo() -> Self {
+        Self::new(
+            code::LAST_PHOTO,
+            "Each person needs at least one photo. Add another one before removing this one.",
+        )
+    }
+
     /// The group of faces that was given a name is no longer there (the photos were sorted
     /// again in the meantime).
     pub fn unnamed_not_found() -> Self {
@@ -348,6 +357,7 @@ mod tests {
             AppError::export_not_writable(),
             AppError::person_not_found(),
             AppError::no_images(),
+            AppError::last_photo(),
             AppError::folder_not_allowed(),
             AppError::cannot_open_folder(),
             AppError::cannot_open_page(),
