@@ -21,7 +21,8 @@
     "close": "Back to start",
     "settings": "Settings",
     "closeBusy": "A task is still running. Wait until it finishes, or stop the search.",
-    "openFolder": "Open project folder"
+    "openFolder": "Folder",
+    "openFolderTitle": "Open the project folder"
   },
   "projects": {
     "title": "Welcome to Lumen",
@@ -191,8 +192,12 @@
       "photos_one": "{{count}} photo",
       "photos_other": "{{count}} photos",
       "see": "See photos",
-      "open": "See {{file}} larger"
-    }
+      "open": "See {{file}} larger",
+      "addMore": "Add more photos",
+      "keepOne": "Each person keeps at least one photo. Add another one before removing this one."
+    },
+    "addButton": "Add a person",
+    "optionalTitle": "Do you already have one folder per person? (optional)"
   },
   "photos": {
     "heading": "Where are the event photos?",

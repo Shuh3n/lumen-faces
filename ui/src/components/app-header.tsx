@@ -49,7 +49,12 @@ export function AppHeader({
         <div className="flex items-center gap-1">
           {!projectName && <LanguageSwitch />}
           {onOpenFolder && (
-            <Button variant="ghost" onClick={onOpenFolder}>
+            <Button
+              variant="ghost"
+              onClick={onOpenFolder}
+              title={t("topBar.openFolderTitle")}
+              aria-label={t("topBar.openFolderTitle")}
+            >
               <FolderOpen aria-hidden />
               <span className="hidden sm:inline">{t("topBar.openFolder")}</span>
               <span className="sr-only sm:hidden">

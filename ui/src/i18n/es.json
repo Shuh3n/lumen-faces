@@ -21,7 +21,8 @@
     "close": "Volver al inicio",
     "settings": "Ajustes",
     "closeBusy": "Todavía hay una tarea en marcha. Espera a que termine, o detén la búsqueda.",
-    "openFolder": "Abrir carpeta del proyecto"
+    "openFolder": "Carpeta",
+    "openFolderTitle": "Abrir carpeta del proyecto"
   },
   "projects": {
     "title": "Te damos la bienvenida a Lumen",
@@ -191,8 +192,12 @@
       "photos_one": "{{count}} foto",
       "photos_other": "{{count}} fotos",
       "see": "Ver fotos",
-      "open": "Ver {{file}} en grande"
-    }
+      "open": "Ver {{file}} en grande",
+      "addMore": "Añadir más fotos",
+      "keepOne": "Cada persona conserva al menos una foto. Añade otra antes de quitar esta."
+    },
+    "addButton": "Añadir una persona",
+    "optionalTitle": "¿Ya tienes una carpeta por cada persona? (opcional)"
   },
   "photos": {
     "heading": "¿Dónde están las fotos del evento?",
