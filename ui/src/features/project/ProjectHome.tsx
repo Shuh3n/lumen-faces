@@ -182,20 +182,23 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
             onToggle={() => setChosen(expanded === id ? "none" : id)}
           >
             <Suspense fallback={<ScreenLoading compact />}>
-              {id === "people" && <PeopleStep peopleCount={summary.peopleCount} onNext={() => goTo("photos")} />}
-              {id === "photos" && (
-                <PhotosStep summary={summary} onGoToPeople={() => goTo("people")} onNext={() => goTo("results")} />
-              )}
-              {id === "results" && (
-                <ResultsStep
-                  summary={summary}
-                  photosReady={steps.photos === "done"}
-                  onReview={onOpenReview}
-                  onOpenPeople={onOpenPeople}
-                  onNext={() => goTo("share")}
-                />
-              )}
-              {id === "share" && <ShareStep summary={summary} onReview={onOpenReview} />}
+              {/* Fades in when the panel's code arrives, instead of popping in after the spinner. */}
+              <div className="animate-rise">
+                {id === "people" && <PeopleStep peopleCount={summary.peopleCount} onNext={() => goTo("photos")} />}
+                {id === "photos" && (
+                  <PhotosStep summary={summary} onGoToPeople={() => goTo("people")} onNext={() => goTo("results")} />
+                )}
+                {id === "results" && (
+                  <ResultsStep
+                    summary={summary}
+                    photosReady={steps.photos === "done"}
+                    onReview={onOpenReview}
+                    onOpenPeople={onOpenPeople}
+                    onNext={() => goTo("share")}
+                  />
+                )}
+                {id === "share" && <ShareStep summary={summary} onReview={onOpenReview} />}
+              </div>
             </Suspense>
           </StepCard>
         ))}

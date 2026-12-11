@@ -6,7 +6,7 @@ import { Spinner } from "./ui/spinner";
 export function ScreenLoading({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
   return (
-    <div className={compact ? "py-6" : "grid min-h-[60vh] place-content-center"}>
+    <div className={compact ? "animate-fade py-6" : "animate-fade grid min-h-[60vh] place-content-center"}>
       <p className="flex items-center gap-2 text-lg text-muted" role="status">
         <Spinner className="size-5" />
         {t("common.loading")}
