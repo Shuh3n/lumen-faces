@@ -119,6 +119,11 @@ const realApi = {
   scan: () => unwrap(commands.scan()),
   enrollFolder: (path: string) => unwrap(commands.enrollFolder(path)),
   addPerson: (name: string, images: string[]) => unwrap(commands.addPerson(name, images)),
+  peoplePhotos: () => unwrap(commands.peoplePhotos()),
+  /** A small picture of a JPG or PNG file, as an address an <img> can show. */
+  previewImage: (path: string, longSide: number) => unwrap(commands.previewImage(path, longSide)),
+  /** Shows the project folder in the file manager. */
+  openProjectFolder: () => unwrap(commands.openProjectFolder()),
   startProcessing: (options: Parameters<typeof commands.startProcessing>[0] = null) =>
     unwrap(commands.startProcessing(options)),
   pauseProcessing: () => unwrap(commands.pauseProcessing()),

@@ -576,6 +576,7 @@ const mockApi: Api = {
     if (images.length === 0) fail("no_images", "Add at least one JPG or PNG photo of this person.");
     state.job = "enroll";
     state.people += 1;
+    demoPhotos.set(name, [...(demoPhotos.get(name) ?? []), ...images]);
     bus.enrollProgress.emit({ person: name, done: 0, total: 1 });
     later(600, () => {
       state.job = null;
@@ -591,6 +592,18 @@ const mockApi: Api = {
         ],
       });
     });
+    return null;
+  },
+  async peoplePhotos() {
+    requireProject();
+    return [...demoPhotos].map(([name, photos]) => ({ name, photos }));
+  },
+  async previewImage(path, longSide) {
+    await wait(120);
+    return demoPicture(path, longSide);
+  },
+  async openProjectFolder() {
+    requireProject();
     return null;
   },
   async startProcessing(options: EngineOptions | null = null) {
@@ -845,6 +858,17 @@ const FOLDERS = [
   "D:\\Photos\\Camp 2026",
   "E:\\USB drive\\More photos",
 ];
+
+/** Reference photos by person name, so the demo can list them back. */
+const demoPhotos = new Map<string, string[]>();
+
+/** A flat coloured picture with the file's first letters: enough to tell photos apart. */
+function demoPicture(path: string, size: number): string {
+  const file = path.split(/[\\/]/).pop() ?? path;
+  const hue = [...file].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100"><rect width="100" height="100" fill="hsl(${hue},45%,38%)"/><circle cx="50" cy="40" r="16" fill="hsl(${hue},40%,70%)"/><rect x="24" y="62" width="52" height="30" rx="15" fill="hsl(${hue},40%,70%)"/><text x="50" y="97" font-size="9" text-anchor="middle" fill="white">${file.slice(0, 14)}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
 
 const backend: Backend = {
   api: mockApi,
