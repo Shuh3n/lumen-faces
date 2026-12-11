@@ -1,24 +1,45 @@
 import type { TFunction } from "i18next";
-import { AlertTriangle, ArrowRight, Check, FolderOpen, UserCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  FolderOpen,
+  UserCheck,
+} from "lucide-react";
 import { type Ref, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { EnrolledPerson, EnrollProgress, JobKind, PhotoResult } from "../../api";
+import type {
+  EnrolledPerson,
+  EnrollProgress,
+  JobKind,
+  PhotoResult,
+} from "../../api";
 import { BusyNote } from "../../components/busy-note";
 import { ErrorBanner } from "../../components/error-banner";
 import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
 import { AnimatedList, Reveal } from "../../components/motion";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../components/ui/collapsible";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "../../components/ui/collapsible";
 import { Progress } from "../../components/ui/progress";
 import type { UserError } from "../../lib/errors";
 import { percentOf } from "../../lib/format";
 import { useFocusOnMount } from "../../lib/use-focus";
 import { cn } from "../../lib/utils";
-import { displayName, hintKey, isProblem, summarizeEnrollment } from "./feedback";
+import {
+  displayName,
+  hintKey,
+  isProblem,
+  summarizeEnrollment,
+} from "./feedback";
 import { HelpToggle } from "../../components/help-toggle";
 import { AddPersonForm } from "./AddPersonForm";
 import { FolderExample } from "./FolderExample";
+import { PeopleList } from "./PeopleList";
 
 export interface PeopleStepViewProps {
   peopleCount: number;
@@ -60,7 +81,8 @@ export function PeopleStepView({
   const chooseRef = useRef<HTMLButtonElement>(null);
   const wasEnrolling = useRef(enrolling);
   useEffect(() => {
-    if (wasEnrolling.current && !enrolling) (results ? summaryRef : chooseRef).current?.focus();
+    if (wasEnrolling.current && !enrolling)
+      (results ? summaryRef : chooseRef).current?.focus();
     wasEnrolling.current = enrolling;
   }, [enrolling, results]);
 
@@ -81,7 +103,11 @@ export function PeopleStepView({
         {error && (
           <ErrorBanner
             error={error}
-            actionLabel={error.code === "busy" ? undefined : t("errors.chooseAnotherFolder")}
+            actionLabel={
+              error.code === "busy"
+                ? undefined
+                : t("errors.chooseAnotherFolder")
+            }
             onAction={onChoose}
             onDismiss={onDismissError}
           />
@@ -121,6 +147,10 @@ export function PeopleStepView({
         </div>
       )}
 
+      {onAddPerson && !enrolling && peopleCount > 0 && (
+        <PeopleList version={peopleCount} />
+      )}
+
       <Reveal show={peopleCount > 0 && !enrolling && !results}>
         <p className="flex items-center gap-2 font-semibold text-success-ink">
           <UserCheck className="size-6" aria-hidden />
@@ -133,7 +163,12 @@ export function PeopleStepView({
       </Reveal>
 
       <Reveal show={peopleCount > 0 && !enrolling && Boolean(onNext)}>
-        <Button size="lg" variant="primary" onClick={onNext} className="w-full sm:w-auto">
+        <Button
+          size="lg"
+          variant="primary"
+          onClick={onNext}
+          className="w-full sm:w-auto"
+        >
           {t("steps.next.photos")}
           <ArrowRight aria-hidden />
         </Button>
@@ -152,20 +187,36 @@ function EnrollingBlock({ progress }: { progress: EnrollProgress | null }) {
       </h3>
       <Progress
         label={t("people.enrollingTitle")}
-        valueText={t("people.progress", { done: progress?.done ?? 0, total: progress?.total ?? 0 })}
+        valueText={t("people.progress", {
+          done: progress?.done ?? 0,
+          total: progress?.total ?? 0,
+        })}
         value={progress ? percentOf(progress.done, progress.total) : null}
       />
       <p className="font-semibold">
-        {progress ? t("people.working", { person: displayName(progress.person) }) : t("people.starting")}
+        {progress
+          ? t("people.working", { person: displayName(progress.person) })
+          : t("people.starting")}
       </p>
-      {progress && <p className="text-muted">{t("people.progress", { done: progress.done, total: progress.total })}</p>}
+      {progress && (
+        <p className="text-muted">
+          {t("people.progress", { done: progress.done, total: progress.total })}
+        </p>
+      )}
     </div>
   );
 }
 
-function EnrollResults({ people, headingRef }: { people: EnrolledPerson[]; headingRef: Ref<HTMLHeadingElement> }) {
+function EnrollResults({
+  people,
+  headingRef,
+}: {
+  people: EnrolledPerson[];
+  headingRef: Ref<HTMLHeadingElement>;
+}) {
   const { t } = useTranslation();
-  if (people.length === 0) return <Callout tone="warn">{t("people.emptyResult")}</Callout>;
+  if (people.length === 0)
+    return <Callout tone="warn">{t("people.emptyResult")}</Callout>;
 
   const { ok, bad } = summarizeEnrollment(people);
   const problems = people.filter((p) => p.outcome === "noUsablePhoto");
@@ -192,7 +243,9 @@ function EnrollResults({ people, headingRef }: { people: EnrolledPerson[]; headi
 
       {ready.length > 0 && (
         <Collapsible>
-          <CollapsibleTrigger className="-ml-2">{t("people.showReady", { count: ready.length })}</CollapsibleTrigger>
+          <CollapsibleTrigger className="-ml-2">
+            {t("people.showReady", { count: ready.length })}
+          </CollapsibleTrigger>
           <CollapsibleContent>
             <AnimatedList
               className="mt-2 divide-y divide-border rounded-md border border-border"
@@ -215,24 +268,37 @@ function PersonRow({ person }: { person: EnrolledPerson }) {
   return (
     <div className="space-y-2 px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="min-w-0 flex-1 font-semibold">{displayName(person.name)}</span>
+        <span className="min-w-0 flex-1 font-semibold">
+          {displayName(person.name)}
+        </span>
         <span
           className={cn(
             "inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 font-semibold",
-            ok ? "bg-success-soft text-success-ink" : "bg-warn-soft text-warn-ink",
+            ok
+              ? "bg-success-soft text-success-ink"
+              : "bg-warn-soft text-warn-ink",
           )}
         >
-          {ok ? <Check className="size-4" strokeWidth={3} aria-hidden /> : <AlertTriangle className="size-4" aria-hidden />}
+          {ok ? (
+            <Check className="size-4" strokeWidth={3} aria-hidden />
+          ) : (
+            <AlertTriangle className="size-4" aria-hidden />
+          )}
           {t(`people.outcome.${person.outcome}`)}
         </span>
-        {person.accepted > 0 && <span className="text-muted">{t("people.photosUsed", { count: person.accepted })}</span>}
+        {person.accepted > 0 && (
+          <span className="text-muted">
+            {t("people.photosUsed", { count: person.accepted })}
+          </span>
+        )}
       </div>
       {problems.length > 0 && (
         <div className="space-y-1 text-muted">
           <ul className="space-y-0.5">
             {problems.map((p) => (
               <li key={p.file}>
-                <span className="font-mono">{p.file}</span>: {describeProblem(t, p.result, p.faces)}
+                <span className="font-mono">{p.file}</span>:{" "}
+                {describeProblem(t, p.result, p.faces)}
               </li>
             ))}
           </ul>
