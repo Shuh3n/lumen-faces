@@ -7,10 +7,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lumen_ingest::enrollment_folder::{EnrollmentLayout, PersonFolder, parse_person_folder};
+use lumen_engine::FastPhotoDecoder;
+use lumen_engine::thumbs::photo_thumbnail;
+use lumen_ingest::enrollment_folder::{
+    EnrollmentLayout, PersonFolder, list_images, parse_person_folder,
+};
 
 use super::error::AppError;
-use super::types::JobKind;
+use super::types::{JobKind, PersonPhotosDto};
 use super::{AppService, jobs};
 
 /// Where the copies of the reference photos live, inside the project folder.
@@ -43,6 +47,115 @@ impl AppService {
             jobs::enroll(inner, project, layout)
         })
     }
+}
+
+impl AppService {
+    /// The people who have reference photos inside the project, with those photos.
+    pub fn people_photos(&self) -> Result<Vec<PersonPhotosDto>, AppError> {
+        let project = self.project()?;
+        let people = project.dir().join(PEOPLE_DIR);
+        let Ok(entries) = fs::read_dir(&people) else {
+            return Ok(Vec::new());
+        };
+        let mut found: Vec<(String, PersonPhotosDto)> = Vec::new();
+        for entry in entries.filter_map(Result::ok) {
+            let folder = entry.file_name().to_string_lossy().into_owned();
+            let Some(person) = parse_person_folder(&folder) else {
+                continue;
+            };
+            let photos = list_images(&entry.path())
+                .map_err(|_| AppError::files())?
+                .into_iter()
+                .map(|p| p.display().to_string())
+                .collect();
+            found.push((
+                folder,
+                PersonPhotosDto {
+                    name: person.name,
+                    photos,
+                },
+            ));
+        }
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(found.into_iter().map(|(_, dto)| dto).collect())
+    }
+
+    /// A small JPEG of a photo, as a `data:` address the window can show. Only JPEG and PNG
+    /// files are read, and nothing is written.
+    pub fn preview_image(&self, path: &Path, long_side: u32) -> Result<String, AppError> {
+        if !is_photo(path) {
+            return Err(AppError::no_images());
+        }
+        let long_side = long_side.clamp(32, 2000);
+        let image = FastPhotoDecoder::new(|_| None)
+            .decode_path(path)
+            .map_err(|_| AppError::files())?;
+        let jpeg = photo_thumbnail(&image, long_side).map_err(|_| AppError::files())?;
+        Ok(format!("data:image/jpeg;base64,{}", base64(&jpeg)))
+    }
+
+    /// Shows the project folder in the file manager.
+    pub fn open_project_folder(&self) -> Result<(), AppError> {
+        let project = self.project()?;
+        self.inner.deps.opener.open(project.dir())
+    }
+}
+
+/// Copies the photos of imported people into the project (skipping names already there), so
+/// they can be shown later and survive the originals being moved.
+pub(super) fn keep_copies(project_dir: &Path, layout: &EnrollmentLayout) {
+    let people = project_dir.join(PEOPLE_DIR);
+    for (person, source) in &layout.people {
+        if fs::canonicalize(source)
+            .is_ok_and(|s| fs::canonicalize(&people).is_ok_and(|p| s.starts_with(p)))
+        {
+            continue;
+        }
+        let Ok((_, dir)) = person_folder(&people, &person.name) else {
+            continue;
+        };
+        let Ok(images) = list_images(source) else {
+            continue;
+        };
+        if fs::create_dir_all(&dir).is_err() {
+            continue;
+        }
+        for image in images {
+            let Some(file) = image.file_name() else {
+                continue;
+            };
+            let target = dir.join(file);
+            if !target.exists()
+                && let Err(e) = fs::copy(&image, &target)
+            {
+                eprintln!("lumen: could not keep a copy of a reference photo: {e}");
+            }
+        }
+    }
+}
+
+/// Standard base64 (with padding), enough for a small picture.
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(char::from(TABLE[(n >> 18) as usize & 63]));
+        out.push(char::from(TABLE[(n >> 12) as usize & 63]));
+        out.push(if chunk.len() > 1 {
+            char::from(TABLE[(n >> 6) as usize & 63])
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            char::from(TABLE[n as usize & 63])
+        } else {
+            '='
+        });
+    }
+    out
 }
 
 /// Deletes the copied photos of the person called `name`, if any.
@@ -150,6 +263,15 @@ mod tests {
         assert_eq!(clean_name("Ana_Pérez/../x"), "Ana Pérez .. x");
         assert_eq!(clean_name("<>:*?"), "");
         assert_eq!(clean_name("..."), "");
+    }
+
+    #[test]
+    fn base64_matches_the_standard_examples() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
     }
 
     #[test]

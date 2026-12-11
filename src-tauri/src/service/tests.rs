@@ -1089,6 +1089,25 @@ fn adding_a_person_copies_their_photos_into_the_project_and_enrolls_them() {
         "originals are left alone"
     );
 
+    // The photos can be listed and previewed, and the folder can be shown.
+    let listed = h.service.people_photos().expect("people photos");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].name, "Ana Perez");
+    assert_eq!(listed[0].photos.len(), 4);
+    let preview = h
+        .service
+        .preview_image(Path::new(&listed[0].photos[0]), 64)
+        .expect("preview");
+    assert!(preview.starts_with("data:image/jpeg;base64,"), "{preview}");
+    assert_eq!(
+        h.service
+            .preview_image(&source.join("notes.txt"), 64)
+            .unwrap_err()
+            .code,
+        "no_images"
+    );
+    h.service.open_project_folder().expect("open");
+
     // Forgetting the face data forgets the copied photos as well.
     h.service.purge_biometrics().expect("purge");
     assert!(!h.project_dir("p").join("people").exists());
@@ -1107,6 +1126,10 @@ fn enrolling_a_folder_reports_progress_and_per_photo_feedback() {
     let finished = h.sink.enroll_finished();
     h.wait_slot();
     assert_eq!(finished.people.len(), 3);
+    // Imported people keep a copy of their photos in the project too.
+    let kept = h.service.people_photos().expect("people photos");
+    assert_eq!(kept.len(), 3);
+    assert!(kept.iter().all(|p| p.photos.len() == 12));
     assert_eq!(finished.people[0].name, "Ana Perez");
     for person in &finished.people {
         assert_eq!(person.feedback.len(), 12);

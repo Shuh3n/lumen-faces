@@ -107,6 +107,15 @@ pub struct PurgeSummaryDto {
     pub fresh_backup: bool,
 }
 
+/// A person added with photos, and where those photos are (inside the project folder).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonPhotosDto {
+    pub name: String,
+    /// Full paths of the reference photos, sorted by file name.
+    pub photos: Vec<String>,
+}
+
 /// What removing one person did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]

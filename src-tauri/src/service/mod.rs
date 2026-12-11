@@ -528,7 +528,7 @@ impl AppService {
     /// Enrolls the people found in `<id>_<Name_Surname>` sub-folders of `dir`. Returns
     /// at once; progress arrives as `enroll-progress` and `enroll-finished`.
     pub fn enroll_folder(&self, dir: &Path) -> Result<(), AppError> {
-        self.project()?;
+        let project = self.project()?;
         self.ensure_idle()?;
         if !dir.is_dir() {
             return Err(AppError::folder_not_found());
@@ -537,6 +537,7 @@ impl AppService {
         if layout.people.is_empty() {
             return Err(AppError::no_people_folders());
         }
+        people::keep_copies(project.dir(), &layout);
         self.spawn_job(JobKind::Enroll, None, vec![], move |inner, project| {
             jobs::enroll(inner, project, layout)
         })

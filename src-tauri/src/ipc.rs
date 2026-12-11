@@ -16,8 +16,8 @@ use crate::service::events::{
 };
 use crate::service::types::{
     CalibrationDto, DeletedPersonDto, ExportOptionsDto, ExportPreviewDto, FaceDecision,
-    GalleryPageDto, LastExportDto, NamedPersonDto, PersonDto, PurgeSummaryDto, ReviewPageDto,
-    UndoResultDto, UnnamedPeopleDto,
+    GalleryPageDto, LastExportDto, NamedPersonDto, PersonDto, PersonPhotosDto, PurgeSummaryDto,
+    ReviewPageDto, UndoResultDto, UnnamedPeopleDto,
 };
 use crate::service::{
     AppError, AppEvent, AppService, EngineInfo, EngineOptions, EventSink, JobKind, MatchSummary,
@@ -165,6 +165,28 @@ async fn add_person(
         s.add_person(&name, &images)
     })
     .await
+}
+
+#[tauri::command]
+async fn people_photos(service: State<'_, AppService>) -> Result<Vec<PersonPhotosDto>, AppError> {
+    blocking(&service, AppService::people_photos).await
+}
+
+#[tauri::command]
+async fn preview_image(
+    service: State<'_, AppService>,
+    path: String,
+    long_side: u32,
+) -> Result<String, AppError> {
+    blocking(&service, move |s| {
+        s.preview_image(Path::new(&path), long_side)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn open_project_folder(service: State<'_, AppService>) -> Result<(), AppError> {
+    blocking(&service, AppService::open_project_folder).await
 }
 
 #[tauri::command]
@@ -451,6 +473,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             scan,
             enroll_folder,
             add_person,
+            people_photos,
+            preview_image,
+            open_project_folder,
             start_processing,
             pause_processing,
             resume_processing,
