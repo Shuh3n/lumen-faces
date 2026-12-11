@@ -18,6 +18,9 @@ export const commands = {
 	scan: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("scan", undefined, options)),
 	enrollFolder: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("enroll_folder", { path }, options)),
 	addPerson: (name: string, images: string[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("add_person", { name, images }, options)),
+	peoplePhotos: (options?: InvokeOptions) => typedError<PersonPhotosDto[], AppError>(__TAURI_INVOKE("people_photos", undefined, options)),
+	previewImage: (path: string, longSide: number, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("preview_image", { path, longSide }, options)),
+	openProjectFolder: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_project_folder", undefined, options)),
 	startProcessing: (options: EngineOptions | null, _options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("start_processing", { options }, _options)),
 	pauseProcessing: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("pause_processing", undefined, options)),
 	resumeProcessing: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("resume_processing", undefined, options)),
@@ -437,6 +440,13 @@ export type PersonDto = {
 	photoCount: number,
 	/**  A face to show as their picture; none until they appear in a photo. */
 	representativeFaceId?: number | null,
+};
+
+/**  A person added with photos, and where those photos are (inside the project folder). */
+export type PersonPhotosDto = {
+	name: string,
+	/**  Full paths of the reference photos, sorted by file name. */
+	photos: string[],
 };
 
 /**  Photos per status. */
