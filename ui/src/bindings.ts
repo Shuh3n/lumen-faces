@@ -17,6 +17,7 @@ export const commands = {
 	removeRoot: (id: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("remove_root", { id }, options)),
 	scan: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("scan", undefined, options)),
 	enrollFolder: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("enroll_folder", { path }, options)),
+	addPerson: (name: string, images: string[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("add_person", { name, images }, options)),
 	startProcessing: (options: EngineOptions | null, _options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("start_processing", { options }, _options)),
 	pauseProcessing: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("pause_processing", undefined, options)),
 	resumeProcessing: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("resume_processing", undefined, options)),
