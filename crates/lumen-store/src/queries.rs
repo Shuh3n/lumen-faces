@@ -61,6 +61,10 @@ pub(crate) const ROOT_INSERT: &str = "INSERT INTO library_roots(path, label) VAL
 pub(crate) const ROOTS_ALL: &str = "SELECT id, path, label FROM library_roots ORDER BY id";
 pub(crate) const ROOT_PATH: &str = "SELECT path FROM library_roots WHERE id = ?1";
 pub(crate) const ROOT_REMAP: &str = "UPDATE library_roots SET path = ?2 WHERE id = ?1";
+pub(crate) const ROOT_EXISTS: &str = "SELECT id FROM library_roots WHERE id = ?1";
+pub(crate) const ROOT_PHOTOS_COUNT: &str = "SELECT COUNT(*) FROM photos WHERE root_id = ?1";
+pub(crate) const ROOT_PHOTOS_DELETE: &str = "DELETE FROM photos WHERE root_id = ?1";
+pub(crate) const ROOT_DELETE: &str = "DELETE FROM library_roots WHERE id = ?1";
 
 // ---- people and enrollment
 pub(crate) const PERSON_INSERT: &str = "INSERT INTO people(name, group_label) VALUES (?1, ?2)";

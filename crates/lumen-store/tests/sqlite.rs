@@ -673,6 +673,32 @@ fn roots_can_be_listed_and_remapped() {
 }
 
 #[test]
+fn removing_a_root_forgets_its_photos_and_keeps_the_others() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project = new_project(&dir, "a.lumen");
+    let store = project.store();
+    let gone = store.add_root(Path::new("E:/Camp"), "Camp").expect("root");
+    let kept = store.add_root(Path::new("E:/Trip"), "Trip").expect("root");
+    store
+        .upsert_scanned_photo(gone, "a.jpg", key(1))
+        .expect("upsert");
+    store
+        .upsert_scanned_photo(gone, "b.jpg", key(2))
+        .expect("upsert");
+    store
+        .upsert_scanned_photo(kept, "c.jpg", key(3))
+        .expect("upsert");
+
+    assert_eq!(store.remove_root(gone).expect("remove"), 2);
+
+    let roots = store.roots().expect("roots");
+    assert_eq!((roots.len(), roots[0].id), (1, kept));
+    assert!(store.photo_by_rel_path(gone, "a.jpg").expect("lookup").is_none());
+    assert!(store.photo_by_rel_path(kept, "c.jpg").expect("lookup").is_some());
+    assert!(store.remove_root(RootId(99)).is_err());
+}
+
+#[test]
 fn people_are_listed_with_their_group() {
     let dir = tempfile::tempdir().expect("tempdir");
     let project = new_project(&dir, "a.lumen");

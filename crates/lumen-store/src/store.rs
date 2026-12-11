@@ -791,6 +791,21 @@ impl SqliteStore {
         })
     }
 
+    /// Forgets a photo folder: the folder itself and every photo registered from it, with their
+    /// faces and decisions (they go with the photo). The files on disk are never touched.
+    /// Returns how many photos were forgotten.
+    pub fn remove_root(&self, id: RootId) -> Result<usize, StoreError> {
+        self.write(|tx| {
+            exists(tx, q::ROOT_EXISTS, id.0, "root")?;
+            let photos = count(tx, q::ROOT_PHOTOS_COUNT, [id.0])?;
+            tx.execute(q::ROOT_PHOTOS_DELETE, [id.0])
+                .map_err(db("delete root photos"))?;
+            tx.execute(q::ROOT_DELETE, [id.0])
+                .map_err(db("delete root"))?;
+            Ok(photos)
+        })
+    }
+
     /// The folder of a root.
     pub fn root_path(&self, id: RootId) -> Result<PathBuf, StoreError> {
         self.read(|conn| {
