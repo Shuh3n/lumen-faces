@@ -12,29 +12,20 @@ function setup() {
 }
 
 describe("ConsentDialog", () => {
-  it("keeps Continue enabled but refuses to go on until the box is ticked", async () => {
+  it("keeps Continue disabled until the box is ticked", async () => {
     const { onConfirm } = setup();
     const next = screen.getByRole("button", { name: "Continue" });
-    expect(next).toBeEnabled();
-    expect(screen.queryByText("Tick the box to continue.")).not.toBeInTheDocument();
+    expect(next).toBeDisabled();
+    expect(screen.getByRole("checkbox")).toHaveAccessibleDescription("Tick the box to continue.");
     await userEvent.click(next);
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
-  it("says what is missing next to the box and moves focus to it", async () => {
+  it("enables Continue and drops the hint once the box is ticked", async () => {
     setup();
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    const box = screen.getByRole("checkbox");
-    expect(screen.getByRole("alert")).toHaveTextContent("Tick the box to continue.");
-    expect(box).toHaveFocus();
-    expect(box).toHaveAccessibleDescription("Tick the box to continue.");
-  });
-
-  it("clears the message once the box is ticked", async () => {
-    setup();
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     await userEvent.click(screen.getByRole("checkbox"));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+    expect(screen.queryByText("Tick the box to continue.")).not.toBeInTheDocument();
   });
 
   it("continues once the person confirms", async () => {
@@ -69,8 +60,8 @@ describe("ConsentDialog", () => {
     const box = screen.getByRole("checkbox");
     await userEvent.click(box);
     await userEvent.click(box);
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(onConfirm).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 });

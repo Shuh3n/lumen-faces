@@ -1,7 +1,6 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Reveal } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
@@ -18,12 +17,9 @@ const GUIDE_STEPS = ["step1", "step2", "step3"] as const;
 export function ConsentDialog({ open, onConfirm, onCancel }: ConsentDialogProps) {
   const { t } = useTranslation();
   const [agreed, setAgreed] = useState(false);
-  const [missing, setMissing] = useState(false);
-  const checkbox = useRef<HTMLButtonElement>(null);
 
   function reset() {
     setAgreed(false);
-    setMissing(false);
   }
 
   function cancel() {
@@ -32,12 +28,7 @@ export function ConsentDialog({ open, onConfirm, onCancel }: ConsentDialogProps)
   }
 
   function submit() {
-    // Continue stays pressable: a greyed-out button explains nothing. Say what is missing instead.
-    if (!agreed) {
-      setMissing(true);
-      checkbox.current?.focus();
-      return;
-    }
+    if (!agreed) return;
     reset();
     onConfirm();
   }
@@ -79,30 +70,25 @@ export function ConsentDialog({ open, onConfirm, onCancel }: ConsentDialogProps)
 
         <label htmlFor="consent" className="mt-5 flex min-h-11 items-start gap-3 rounded-md border-2 border-transparent bg-sunken p-4 transition-interactive hover:border-primary hover:bg-primary-soft">
           <Checkbox
-            ref={checkbox}
             id="consent"
             checked={agreed}
-            aria-describedby={missing ? "consent-error" : undefined}
-            aria-invalid={missing && !agreed ? true : undefined}
-            onCheckedChange={(value) => {
-              setAgreed(value === true);
-              if (value === true) setMissing(false);
-            }}
+            aria-describedby={agreed ? undefined : "consent-hint"}
+            onCheckedChange={(value) => setAgreed(value === true)}
           />
           <span>{t("projects.consent.checkbox")}</span>
         </label>
-        <Reveal show={missing && !agreed}>
-          <p id="consent-error" role="alert" className="mt-2 font-semibold text-danger-ink">
+        {!agreed && (
+          <p id="consent-hint" className="mt-2 text-muted">
             {t("projects.consent.mustTick")}
           </p>
-        </Reveal>
+        )}
         <p className="mt-3 text-muted">{t("projects.consent.note")}</p>
 
         <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <Button variant="ghost" onClick={cancel}>
             {t("projects.consent.cancel")}
           </Button>
-          <Button variant="primary" size="lg" onClick={submit}>
+          <Button variant="primary" size="lg" onClick={submit} disabled={!agreed}>
             {t("projects.consent.continue")}
           </Button>
         </div>
