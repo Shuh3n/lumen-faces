@@ -1,10 +1,12 @@
-import { ImagePlus, UserPlus, X } from "lucide-react";
+import { ImagePlus, Replace, Trash2, UserPlus, X } from "lucide-react";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { listenFileDrops, pickImages } from "../../api";
+import { PhotoPreview } from "../../components/photo-preview";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
+import { PhotoLightbox } from "./PhotoLightbox";
 
 interface AddPersonFormProps {
   disabled: boolean;
@@ -24,6 +26,7 @@ export function AddPersonForm({ disabled, onAdd }: AddPersonFormProps) {
   const [photos, setPhotos] = useState<string[]>([]);
   const [ignored, setIgnored] = useState(0);
   const [hover, setHover] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null);
   const nameId = useId();
   const hintId = useId();
   const trimmed = name.trim();
@@ -60,6 +63,18 @@ export function AddPersonForm({ disabled, onAdd }: AddPersonFormProps) {
     if (chosen.length > 0) addPhotos(chosen);
   }
 
+  /** Swaps the photo being viewed for another one chosen from the computer. */
+  async function replace(path: string) {
+    const [other] = await pickImages(t("people.add.pickTitle"));
+    if (!other || !PHOTO.test(other)) return;
+    setPhotos((current) =>
+      current.includes(other)
+        ? current.filter((p) => p !== path)
+        : current.map((p) => (p === path ? other : p)),
+    );
+    setViewing(null);
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!ready || disabled) return;
@@ -70,7 +85,10 @@ export function AddPersonForm({ disabled, onAdd }: AddPersonFormProps) {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4 rounded-md border border-border bg-sunken p-4 sm:p-5">
+    <form
+      onSubmit={submit}
+      className="space-y-4 rounded-md border border-border bg-sunken p-4 sm:p-5"
+    >
       <h4 className="text-lg font-bold">{t("people.add.title")}</h4>
 
       <div className="space-y-2">
@@ -92,13 +110,22 @@ export function AddPersonForm({ disabled, onAdd }: AddPersonFormProps) {
       <div
         className={cn(
           "space-y-3 rounded-md border-2 border-dashed p-5 text-center transition-interactive",
-          hover ? "border-primary bg-primary-soft" : "border-border-strong bg-surface",
+          hover
+            ? "border-primary bg-primary-soft"
+            : "border-border-strong bg-surface",
         )}
       >
         <ImagePlus className="mx-auto size-8 text-primary" aria-hidden />
-        <p className="font-semibold">{hover ? t("people.add.dropHover") : t("people.add.dropTitle")}</p>
+        <p className="font-semibold">
+          {hover ? t("people.add.dropHover") : t("people.add.dropTitle")}
+        </p>
         <p className="text-muted">{t("people.add.or")}</p>
-        <Button type="button" variant="secondary" disabled={disabled} onClick={() => void choose()}>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={disabled}
+          onClick={() => void choose()}
+        >
           <ImagePlus aria-hidden />
           {t("people.add.choose")}
         </Button>
@@ -116,24 +143,36 @@ export function AddPersonForm({ disabled, onAdd }: AddPersonFormProps) {
 
       {photos.length > 0 && (
         <div className="space-y-2">
-          <p className="font-bold">{t("people.add.chosen", { count: photos.length })}</p>
-          <ul className="flex flex-wrap gap-2">
+          <p className="font-bold">
+            {t("people.add.chosen", { count: photos.length })}
+          </p>
+          <ul className="flex flex-wrap gap-3">
             {photos.map((path) => (
-              <li
-                key={path}
-                className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-md border border-border bg-surface pl-3"
-              >
-                <span className="truncate font-mono text-base" title={path}>
-                  {fileName(path)}
-                </span>
+              <li key={path} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setViewing(path)}
+                  aria-label={t("people.add.open", { file: fileName(path) })}
+                  title={fileName(path)}
+                  className="block overflow-hidden rounded-md border-2 border-border transition-interactive hover:border-primary"
+                >
+                  <PhotoPreview
+                    path={path}
+                    size={192}
+                    alt=""
+                    className="size-24"
+                  />
+                </button>
                 <button
                   type="button"
                   disabled={disabled}
                   aria-label={t("people.add.remove", { file: fileName(path) })}
-                  onClick={() => setPhotos((current) => current.filter((p) => p !== path))}
-                  className="grid min-h-11 min-w-11 place-content-center rounded-md text-muted transition-interactive hover:bg-primary-soft hover:text-on-primary-soft"
+                  onClick={() =>
+                    setPhotos((current) => current.filter((p) => p !== path))
+                  }
+                  className="absolute -top-2 -right-2 grid size-8 place-content-center rounded-full border border-border-strong bg-surface text-ink shadow-card transition-interactive hover:bg-danger-soft"
                 >
-                  <X className="size-5" aria-hidden />
+                  <X className="size-4" aria-hidden />
                 </button>
               </li>
             ))}
@@ -142,14 +181,53 @@ export function AddPersonForm({ disabled, onAdd }: AddPersonFormProps) {
       )}
 
       <div className="space-y-2">
-        <Button type="submit" variant="primary" size="lg" disabled={!ready || disabled} aria-describedby={hintId}>
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          disabled={!ready || disabled}
+          aria-describedby={hintId}
+        >
           <UserPlus aria-hidden />
           {t("people.add.submit")}
         </Button>
         {!ready && (
-          <p className="text-muted">{trimmed === "" ? t("people.add.needName") : t("people.add.needPhotos")}</p>
+          <p className="text-muted">
+            {trimmed === ""
+              ? t("people.add.needName")
+              : t("people.add.needPhotos")}
+          </p>
         )}
       </div>
+      <PhotoLightbox
+        path={viewing}
+        title={t("people.add.previewTitle")}
+        onClose={() => setViewing(null)}
+      >
+        {viewing && (
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void replace(viewing)}
+            >
+              <Replace aria-hidden />
+              {t("people.add.replace")}
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => {
+                setPhotos((current) => current.filter((p) => p !== viewing));
+                setViewing(null);
+              }}
+            >
+              <Trash2 aria-hidden />
+              {t("people.add.removeThis")}
+            </Button>
+          </>
+        )}
+      </PhotoLightbox>
     </form>
   );
 }
