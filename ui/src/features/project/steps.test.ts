@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ProjectSummary } from "../../api";
-import { deriveSteps, type ShareInput, stepIsWorking } from "./steps";
+import { deriveSteps, isStepLocked, type ShareInput, stepIsWorking } from "./steps";
 
 type Input = Pick<ProjectSummary, "peopleCount" | "counts" | "decisions">;
 
@@ -183,5 +183,30 @@ describe("stepIsWorking", () => {
     expect(stepIsWorking("photos", { activeJob: null, runState: "idle" })).toBe(false);
     expect(stepIsWorking("photos", { activeJob: "process", runState: "paused" })).toBe(false);
     expect(stepIsWorking("people", { activeJob: "scan", runState: "idle" })).toBe(false);
+  });
+});
+
+describe("isStepLocked", () => {
+  it("opens steps one at a time as there is something to build on", () => {
+    const fresh = summary();
+    expect(["people", "photos", "results", "share"].map((id) => isStepLocked(id as never, fresh))).toEqual([
+      false,
+      true,
+      true,
+      true,
+    ]);
+    const withPeople = summary({ peopleCount: 1 });
+    expect(isStepLocked("photos", withPeople)).toBe(false);
+    expect(isStepLocked("results", withPeople)).toBe(true);
+    const checked = summary({ peopleCount: 1, counts: { ...none, done: 5, total: 5 } });
+    expect(isStepLocked("results", checked)).toBe(false);
+    expect(isStepLocked("share", checked)).toBe(true);
+    const sorted = summary({ peopleCount: 1, counts: { ...none, done: 5, total: 5 }, decisions: { ...noDecisions, auto: 3 } });
+    expect(isStepLocked("share", sorted)).toBe(false);
+  });
+
+  it("never locks out a project that already has later data", () => {
+    expect(isStepLocked("photos", summary({ counts: { ...none, done: 2, total: 2 } }))).toBe(false);
+    expect(isStepLocked("share", summary(), true)).toBe(false);
   });
 });

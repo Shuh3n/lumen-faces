@@ -1,4 +1,4 @@
-import { Check, ChevronDown, CircleEllipsis } from "lucide-react";
+import { Check, ChevronDown, CircleEllipsis, Lock } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -19,6 +19,9 @@ interface StepCardProps {
   /** The step's job is really running (spinner turns); otherwise "in progress" is a still icon. */
   working?: boolean;
   expanded: boolean;
+  /** Not available yet: the card shows why and cannot be opened. */
+  locked?: boolean;
+  lockedHint?: string;
   onToggle: () => void;
   /** Lets the page move focus to this step's heading after a hand-off. */
   headingRef?: Ref<HTMLHeadingElement>;
@@ -39,6 +42,8 @@ export function StepCard({
   statusLabel,
   working = false,
   expanded,
+  locked = false,
+  lockedHint,
   onToggle,
   headingRef,
   children,
@@ -51,21 +56,27 @@ export function StepCard({
       className={cn(
         "scroll-mt-4 rounded-lg border bg-surface shadow-card transition-interactive",
         expanded ? "border-primary" : "border-border",
+        locked && "border-dashed bg-sunken shadow-none",
       )}
     >
       <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1} className="m-0 rounded-lg outline-offset-0">
         <button
           type="button"
-          aria-expanded={expanded}
-          aria-controls={`${id}-panel`}
-          onClick={onToggle}
-          className="flex min-h-20 w-full items-center gap-4 rounded-lg px-5 py-4 text-left transition-interactive hover:bg-primary-soft sm:px-6"
+          aria-expanded={locked ? undefined : expanded}
+          aria-controls={locked ? undefined : `${id}-panel`}
+          aria-disabled={locked || undefined}
+          onClick={locked ? undefined : onToggle}
+          className={cn("flex min-h-20 w-full items-center gap-4 rounded-lg px-5 py-4 text-left transition-interactive sm:px-6", locked ? "cursor-not-allowed text-muted" : "hover:bg-primary-soft")}
         >
-          <StepMarker number={number} status={status} />
+          <StepMarker number={number} status={status} locked={locked} />
           <span className="min-w-0 flex-1">
             <span className="block text-sm text-muted">{t("steps.stepNumber", { n: number })}</span>
             <span className="block text-xl font-bold">{title}</span>
-            {!expanded && <span className="block truncate text-muted">{summary}</span>}
+            {locked ? (
+              <span className="block text-muted">{lockedHint}</span>
+            ) : (
+              !expanded && <span className="block truncate text-muted">{summary}</span>
+            )}
           </span>
           {status !== "todo" && label && (
             <span
@@ -80,13 +91,17 @@ export function StepCard({
               {label}
             </span>
           )}
+          {locked ? (
+            <Lock aria-hidden className="size-6 shrink-0 text-muted" />
+          ) : (
           <ChevronDown
             aria-hidden
             className={cn("size-6 shrink-0 text-muted transition-[rotate] duration-[var(--duration-expand)] ease-[var(--ease-emphasized)]", expanded && "rotate-180")}
           />
+          )}
         </button>
       </h2>
-      <Reveal show={expanded}>
+      <Reveal show={expanded && !locked}>
         <div id={`${id}-panel`} className="border-t border-border px-5 py-6 sm:px-6">
           {children}
         </div>
@@ -95,7 +110,7 @@ export function StepCard({
   );
 }
 
-function StepMarker({ number, status }: { number: number; status: StepStatus }) {
+function StepMarker({ number, status, locked }: { number: number; status: StepStatus; locked: boolean }) {
   return (
     <span
       aria-hidden
@@ -104,6 +119,7 @@ function StepMarker({ number, status }: { number: number; status: StepStatus }) 
         status === "done" && "border-success bg-success text-surface",
         status === "inProgress" && "border-primary bg-primary text-on-primary",
         status === "todo" && "border-border-strong text-muted",
+        locked && "border-dashed",
       )}
     >
       {status === "done" ? <Check key="check" className="size-6 animate-pop" strokeWidth={3} /> : number}

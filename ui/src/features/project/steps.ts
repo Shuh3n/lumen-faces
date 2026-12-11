@@ -84,6 +84,27 @@ function currentStep(status: Record<StepId, StepStatus>, job: JobInput, exportin
   return STEP_ORDER.find((id) => status[id] !== "done") ?? "share";
 }
 
+/**
+ * A step opens up once the one before it has something to build on: someone to look for, then photos
+ * that were checked, then results. A project that already has the later data is never locked out.
+ */
+export function isStepLocked(id: StepId, summary: SummaryInput, hasExport = false): boolean {
+  const { counts, decisions } = summary;
+  const handled = counts.total - counts.pending - counts.processing;
+  const decided =
+    decisions.auto + decisions.review + decisions.unknown + decisions.manual + decisions.rejected;
+  switch (id) {
+    case "people":
+      return false;
+    case "photos":
+      return summary.peopleCount === 0 && counts.total === 0;
+    case "results":
+      return handled <= 0 && decided === 0;
+    case "share":
+      return decided === 0 && !hasExport;
+  }
+}
+
 /** True only while that step's job is really running (a paused run is waiting, not working). */
 export function stepIsWorking(id: StepId, job: JobInput): boolean {
   switch (id) {

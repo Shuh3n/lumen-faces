@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 
 import { StepCard } from "./StepCard";
 import type { StepStatus } from "./steps";
@@ -45,5 +46,18 @@ describe("StepCard header", () => {
   it("is a focus target for the hand-off", () => {
     setup("todo");
     expect(screen.getByRole("heading", { name: /Photos/ })).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("a locked step says why and cannot be opened", async () => {
+    const onToggle = vi.fn();
+    render(
+      <StepCard id="step-x" number={2} title="Photos" summary="s" status="todo" expanded locked lockedHint="Unlocks later" onToggle={onToggle}>
+        body
+      </StepCard>,
+    );
+    expect(screen.getByText("Unlocks later")).toBeInTheDocument();
+    expect(screen.queryByText("body")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Photos/ }));
+    expect(onToggle).not.toHaveBeenCalled();
   });
 });

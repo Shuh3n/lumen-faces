@@ -15,7 +15,7 @@ import { useShareStore } from "../../state/share-store";
 import { hasProblems } from "../people/feedback";
 import { RecoveryNotice } from "./RecoveryNotice";
 import { StepCard } from "./StepCard";
-import { deriveSteps, type StepId, STEP_ORDER, type StepStatus, stepIsWorking } from "./steps";
+import { deriveSteps, isStepLocked, type StepId, STEP_ORDER, type StepStatus, stepIsWorking } from "./steps";
 
 // Each step's panel loads when its card is first opened.
 const PeopleStep = lazy(() => import("../people/PeopleStep").then((m) => ({ default: m.PeopleStep })));
@@ -49,7 +49,10 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
     { activeJob, runState, exportState },
     { hasExport: last.data != null, unfinished: last.data?.unfinished === true },
   );
-  const expanded: StepId | null = chosen === "none" ? null : (chosen ?? steps.current);
+  const hasExport = last.data != null;
+  const locked = (id: StepId) => isStepLocked(id, summary, hasExport);
+  const requested: StepId | null = chosen === "none" ? null : (chosen ?? steps.current);
+  const expanded: StepId | null = requested && !locked(requested) ? requested : null;
 
   // Step headings, so a hand-off can scroll to the next card and put focus on it.
   const headings = useRef<Partial<Record<StepId, HTMLHeadingElement | null>>>({});
@@ -77,6 +80,7 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
 
   /** The "Next" buttons: close this card, open that one, and move focus there. */
   function goTo(id: StepId) {
+    if (isStepLocked(id, summary, hasExport)) return;
     setChosen(id);
     setArrival(id);
   }
@@ -179,6 +183,8 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
               headings.current[id] = node;
             }}
             expanded={expanded === id}
+            locked={locked(id)}
+            lockedHint={t(`steps.locked.${id}`)}
             onToggle={() => setChosen(expanded === id ? "none" : id)}
           >
             <Suspense fallback={<ScreenLoading compact />}>

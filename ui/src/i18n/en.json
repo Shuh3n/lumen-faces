@@ -85,6 +85,12 @@
       "summaryNone": "Waiting for the first steps",
       "summary": "{{auto, number}} recognized · {{review, number}} to check"
     },
+    "locked": {
+      "people": "",
+      "photos": "Unlocks once you add at least one person.",
+      "results": "Unlocks once Lumen has checked some photos.",
+      "share": "Unlocks once there are results to share."
+    },
     "expand": "Show this step",
     "collapse": "Hide this step",
     "next": {

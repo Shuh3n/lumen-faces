@@ -85,6 +85,12 @@
       "summaryNone": "Esperando los primeros pasos",
       "summary": "{{auto, number}} reconocidas · {{review, number}} por revisar"
     },
+    "locked": {
+      "people": "",
+      "photos": "Se desbloquea cuando añadas al menos una persona.",
+      "results": "Se desbloquea cuando Lumen haya revisado algunas fotos.",
+      "share": "Se desbloquea cuando haya resultados para compartir."
+    },
     "expand": "Mostrar este paso",
     "collapse": "Ocultar este paso",
     "next": {
