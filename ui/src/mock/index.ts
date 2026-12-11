@@ -545,6 +545,8 @@ const mockApi: Api = {
     requireProject();
     requireFree();
     state.roots = state.roots.filter((root) => root.id !== id);
+    // The demo keeps one pool of photos: with no folder left there are no photos.
+    if (state.roots.length === 0) state.counts = { ...noCounts };
     return null;
   },
   async scan() {
