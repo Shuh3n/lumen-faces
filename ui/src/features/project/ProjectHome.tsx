@@ -59,14 +59,15 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
   const [arrival, setArrival] = useState<StepId | null>(null);
 
   // When the flow moves on (a step finishes), follow it instead of staying on an old card.
-  // Exception: if enrolling left photos to fix, stay put so the advice is not hidden.
+  // Exception: after adding people stay put, so more people can be added, the advice on photos to
+  // fix is not hidden, and "Next" is the person's own choice.
   const previous = useRef(steps.current);
   useEffect(() => {
     const before = previous.current;
     previous.current = steps.current;
-    const needsAttention = before === "people" && hasProblems(useJobStore.getState().enrollResult);
-    setChosen(needsAttention ? "people" : null);
-    if (before !== steps.current && !needsAttention) setArrival(steps.current);
+    const stayOnPeople = before === "people" && (hasProblems(useJobStore.getState().enrollResult) || summary.peopleCount > 0);
+    setChosen(stayOnPeople ? "people" : null);
+    if (before !== steps.current && !stayOnPeople) setArrival(steps.current);
   }, [steps.current]);
 
   // Runs after the new card is open: bring it into view and give it keyboard/screen-reader focus.
