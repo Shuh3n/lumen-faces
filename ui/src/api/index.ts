@@ -120,6 +120,9 @@ const realApi = {
   enrollFolder: (path: string) => unwrap(commands.enrollFolder(path)),
   addPerson: (name: string, images: string[]) => unwrap(commands.addPerson(name, images)),
   peoplePhotos: () => unwrap(commands.peoplePhotos()),
+  /** Adds photos to a person and/or removes some of theirs (one always stays). */
+  updatePersonPhotos: (name: string, add: string[], remove: string[]) =>
+    unwrap(commands.updatePersonPhotos(name, add, remove)),
   /** A small picture of a JPG or PNG file, as an address an <img> can show. */
   previewImage: (path: string, longSide: number) => unwrap(commands.previewImage(path, longSide)),
   /** Shows the project folder in the file manager. */

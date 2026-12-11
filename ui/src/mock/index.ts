@@ -575,7 +575,7 @@ const mockApi: Api = {
     if (name.trim() === "") fail("name_required", "Type a name for this person.");
     if (images.length === 0) fail("no_images", "Add at least one JPG or PNG photo of this person.");
     state.job = "enroll";
-    state.people += 1;
+    if (!demoPhotos.has(name)) state.people += 1;
     demoPhotos.set(name, [...(demoPhotos.get(name) ?? []), ...images]);
     bus.enrollProgress.emit({ person: name, done: 0, total: 1 });
     later(600, () => {
@@ -590,6 +590,25 @@ const mockApi: Api = {
             feedback: images.map((path) => ({ file: path.split(/[\\/]/).pop() ?? path, result: "accepted" })),
           },
         ],
+      });
+    });
+    return null;
+  },
+  async updatePersonPhotos(name, add, remove) {
+    requireProject();
+    requireFree();
+    const current = demoPhotos.get(name) ?? fail("person_not_found", "That person is no longer there.");
+    const next = [...current.filter((p) => !remove.includes(p)), ...add.filter((p) => !current.includes(p))];
+    if (next.length === 0) fail("last_photo", "Each person needs at least one photo.");
+    demoPhotos.set(name, next);
+    if (add.length === 0) return null;
+    state.job = "enroll";
+    bus.enrollProgress.emit({ person: name, done: 0, total: 1 });
+    later(600, () => {
+      state.job = null;
+      bus.enrollProgress.emit({ person: name, done: 1, total: 1 });
+      bus.enrollFinished.emit({
+        people: [{ name, accepted: add.length, outcome: "enrolled", feedback: [] }],
       });
     });
     return null;
