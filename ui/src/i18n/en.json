@@ -48,6 +48,7 @@
       "step2Body": "Each folder is named after the person and holds 3 to 5 clear photos of their face. We show you how to name them in that step.",
       "step3Title": "Step 2: the folder with the event photos",
       "step3Body": "Choose the folder where all the photos are. It can have subfolders. Lumen only reads them: your originals are never changed or moved.",
+      "more": "See more details",
       "noZip": "There is no need to compress anything or make .zip files: you always choose folders."
     },
     "consent": {
@@ -86,7 +87,6 @@
       "summary": "{{auto, number}} recognized · {{review, number}} to check"
     },
     "locked": {
-      "people": "",
       "photos": "Unlocks once you add at least one person.",
       "results": "Unlocks once Lumen has checked some photos.",
       "share": "Unlocks once there are results to share."
@@ -108,6 +108,7 @@
   "people": {
     "heading": "Who are the people at your event?",
     "explain": "Make one folder for each person, with a few clear photos of their face inside. Put all those folders together inside one main folder, and choose that main folder here.",
+    "howTo": "How do I prepare the folders?",
     "exampleRoot": "People",
     "exampleCaption": "Example: this is what the main folder looks like",
     "exampleTip": "3 to 5 photos per person, as JPG or PNG. Only that person in each photo.",
@@ -279,6 +280,8 @@
     "update": "Update results",
     "updateHelp": "Press this after adding people or photos.",
     "updated": "Results are up to date.",
+    "meaning": "What does each number mean?",
+    "moreOptions": "More options",
     "reviewCta_one": "Check {{count, number}} face",
     "reviewCta_other": "Check {{count, number}} faces",
     "reviewCtaHint": "Lumen is not sure about these. It only takes a moment for each one.",

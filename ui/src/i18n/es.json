@@ -48,6 +48,7 @@
       "step2Body": "Cada carpeta lleva el nombre de la persona y de 3 a 5 fotos claras de su cara dentro. Te mostramos cómo nombrarlas en ese paso.",
       "step3Title": "Paso 2: la carpeta con las fotos del evento",
       "step3Body": "Elige la carpeta donde están todas las fotos. Puede tener subcarpetas. Lumen solo las lee: tus originales no se cambian ni se mueven.",
+      "more": "Ver más detalles",
       "noZip": "No hace falta comprimir nada ni crear archivos .zip: siempre se eligen carpetas."
     },
     "consent": {
@@ -86,7 +87,6 @@
       "summary": "{{auto, number}} reconocidas · {{review, number}} por revisar"
     },
     "locked": {
-      "people": "",
       "photos": "Se desbloquea cuando añadas al menos una persona.",
       "results": "Se desbloquea cuando Lumen haya revisado algunas fotos.",
       "share": "Se desbloquea cuando haya resultados para compartir."
@@ -108,6 +108,7 @@
   "people": {
     "heading": "¿Quiénes son las personas de tu evento?",
     "explain": "Haz una carpeta por persona, con unas pocas fotos claras de su cara dentro. Pon todas esas carpetas juntas dentro de una carpeta principal y elige esa carpeta principal aquí.",
+    "howTo": "¿Cómo preparo las carpetas?",
     "exampleRoot": "Personas",
     "exampleCaption": "Ejemplo: así se ve la carpeta principal",
     "exampleTip": "De 3 a 5 fotos por persona, en formato JPG o PNG. Solo esa persona en cada foto.",
@@ -279,6 +280,8 @@
     "update": "Actualizar resultados",
     "updateHelp": "Presiónalo después de añadir personas o fotos.",
     "updated": "Los resultados están al día.",
+    "meaning": "¿Qué significa cada número?",
+    "moreOptions": "Más opciones",
     "reviewCta_one": "Revisar {{count, number}} cara",
     "reviewCta_other": "Revisar {{count, number}} caras",
     "reviewCtaHint": "Lumen no está seguro de estas. A cada una le dedicas un momento.",

@@ -16,6 +16,7 @@ import { percentOf } from "../../lib/format";
 import { useFocusOnMount } from "../../lib/use-focus";
 import { cn } from "../../lib/utils";
 import { displayName, hintKey, isProblem, summarizeEnrollment } from "./feedback";
+import { HelpToggle } from "../../components/help-toggle";
 import { FolderExample } from "./FolderExample";
 
 export interface PeopleStepViewProps {
@@ -66,7 +67,9 @@ export function PeopleStepView({
         <p>{t("people.explain")}</p>
       </div>
 
-      <FolderExample />
+      <HelpToggle label={t("people.howTo")}>
+        <FolderExample />
+      </HelpToggle>
 
       <Reveal show={Boolean(error)}>
         {error && (

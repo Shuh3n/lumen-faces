@@ -184,7 +184,7 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
             }}
             expanded={expanded === id}
             locked={locked(id)}
-            lockedHint={t(`steps.locked.${id}`)}
+            lockedHint={id === "people" ? undefined : t(`steps.locked.${id}`)}
             onToggle={() => setChosen(expanded === id ? "none" : id)}
           >
             <Suspense fallback={<ScreenLoading compact />}>

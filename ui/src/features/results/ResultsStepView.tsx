@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { JobKind } from "../../api";
 import { BusyNote } from "../../components/busy-note";
 import { ErrorBanner } from "../../components/error-banner";
+import { HelpToggle } from "../../components/help-toggle";
 import { Reveal } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/spinner";
@@ -82,21 +83,18 @@ export function ResultsStepView({
             tone="success"
             icon={<CheckCircle2 aria-hidden />}
             label={t("results.auto")}
-            help={t("results.autoHelp")}
             value={results.auto}
           />
           <Stat
             tone="warn"
             icon={<SearchCheck aria-hidden />}
             label={t("results.review")}
-            help={t("results.reviewHelp")}
             value={results.review}
           />
           <Stat
             tone="neutral"
             icon={<HelpCircle aria-hidden />}
             label={t("results.unknown")}
-            help={t("results.unknownHelp")}
             value={results.unknown}
           />
         </dl>
@@ -105,6 +103,19 @@ export function ResultsStepView({
           <p className="text-muted">{peopleCount === 0 ? t("results.needPeople") : t("results.waiting")}</p>
         )
       )}
+
+      <Reveal show={Boolean(results)}>
+        <HelpToggle label={t("results.meaning")}>
+          <dl className="space-y-2">
+            {(["auto", "review", "unknown"] as const).map((key) => (
+              <div key={key}>
+                <dt className="font-semibold">{t(`results.${key}`)}</dt>
+                <dd className="text-muted">{t(`results.${key}Help`)}</dd>
+              </div>
+            ))}
+          </dl>
+        </HelpToggle>
+      </Reveal>
 
       <Reveal show={Boolean(results) && peopleCount > 0}>
         <div className="animate-fade space-y-2">
@@ -152,8 +163,8 @@ export function ResultsStepView({
         </Button>
       </Reveal>
 
-      <div className="space-y-2">
-        {/* Matching runs by itself after every search; this is only for after changing people. */}
+      {/* Matching runs by itself after every search; this is only for after changing people. */}
+      <HelpToggle label={t("results.moreOptions")}>
         <Button variant="secondary" onClick={onUpdate} disabled={!canUpdate || matching || busy}>
           <RefreshCw aria-hidden />
           {t("results.update")}
@@ -162,7 +173,7 @@ export function ResultsStepView({
         <Reveal show={busy}>
           <BusyNote job={busyJob} />
         </Reveal>
-      </div>
+      </HelpToggle>
     </div>
   );
 }
@@ -177,13 +188,11 @@ function Stat({
   tone,
   icon,
   label,
-  help,
   value,
 }: {
   tone: keyof typeof statTone;
   icon: ReactNode;
   label: string;
-  help: string;
   value: number;
 }) {
   const { t, i18n } = useTranslation();
@@ -197,7 +206,6 @@ function Stat({
         <span className="block text-3xl font-bold tabular-nums">
           {value.toLocaleString(i18n.language)} <span className="text-base font-semibold">{t("results.unit", { count: value })}</span>
         </span>
-        <span className="block">{help}</span>
       </dd>
     </div>
   );

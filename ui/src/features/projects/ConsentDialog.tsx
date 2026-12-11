@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { HelpToggle } from "../../components/help-toggle";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
@@ -60,12 +61,20 @@ export function ConsentDialog({ open, onConfirm, onCancel }: ConsentDialogProps)
                 </span>
                 <span className="min-w-0">
                   <span className="block font-semibold">{t(`projects.guide.${step}Title`)}</span>
-                  <span className="block text-muted">{t(`projects.guide.${step}Body`)}</span>
                 </span>
               </li>
             ))}
           </ol>
-          <p className="rounded-md bg-primary-soft p-3 text-on-primary-soft">{t("projects.guide.noZip")}</p>
+          <HelpToggle label={t("projects.guide.more")}>
+            <ul className="space-y-2 text-muted">
+              {GUIDE_STEPS.map((step, index) => (
+                <li key={step}>
+                  <span className="font-semibold text-ink">{index + 1}.</span> {t(`projects.guide.${step}Body`)}
+                </li>
+              ))}
+            </ul>
+            <p className="rounded-md bg-primary-soft p-3 text-on-primary-soft">{t("projects.guide.noZip")}</p>
+          </HelpToggle>
         </section>
 
         <label htmlFor="consent" className="mt-5 flex min-h-11 items-start gap-3 rounded-md border-2 border-transparent bg-sunken p-4 transition-interactive hover:border-primary hover:bg-primary-soft">
