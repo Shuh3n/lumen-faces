@@ -31,7 +31,7 @@ export function DialogContent({
       >
         {/* The scroll area is inside the frame and padded, so a focus ring on an edge element (the
             first one gets focus while the dialog is still scaling in) is never clipped. */}
-        <div className="max-h-[90vh] overflow-y-auto rounded-lg p-6 sm:p-8">{children}</div>
+        <div className="scroll-thin max-h-[90vh] overflow-y-auto rounded-lg p-6 sm:p-8">{children}</div>
         {closeLabel && (
           <DialogPrimitive.Close
             aria-label={closeLabel}
