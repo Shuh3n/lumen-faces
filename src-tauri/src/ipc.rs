@@ -145,6 +145,11 @@ async fn remap_root(service: State<'_, AppService>, id: i64, path: String) -> Re
 }
 
 #[tauri::command]
+async fn remove_root(service: State<'_, AppService>, id: i64) -> Result<(), AppError> {
+    blocking(&service, move |s| s.remove_root(id).map(|_| ())).await
+}
+
+#[tauri::command]
 async fn scan(service: State<'_, AppService>) -> Result<(), AppError> {
     blocking(&service, AppService::scan).await
 }
@@ -429,6 +434,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             list_roots,
             add_root,
             remap_root,
+            remove_root,
             scan,
             enroll_folder,
             start_processing,

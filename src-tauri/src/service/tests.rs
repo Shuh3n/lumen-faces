@@ -559,6 +559,9 @@ fn roots_can_be_added_listed_and_remapped() {
         h.service.remap_root(root.id, &second).unwrap_err().code,
         "folder_not_found"
     );
+    h.service.remove_root(root.id).expect("remove");
+    assert!(h.service.list_roots().expect("roots").is_empty());
+    assert!(h.service.remove_root(root.id).is_err());
     assert_eq!(
         h.service
             .add_root(&h.tmp.path().join("nowhere"))

@@ -417,6 +417,14 @@ impl AppService {
         Ok(())
     }
 
+    /// Stops using a photo folder: forgets it and the photos found in it. The files on disk are
+    /// never touched. Returns how many photos were forgotten.
+    pub fn remove_root(&self, id: i64) -> Result<usize, AppError> {
+        let project = self.project()?;
+        let _slot = self.inline_job(JobKind::Scan)?;
+        Ok(project.store().remove_root(RootId(id))?)
+    }
+
     // -------------------------------------------------------------------- jobs
 
     /// Which job holds the slot right now, if any.
