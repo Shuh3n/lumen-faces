@@ -71,8 +71,8 @@ describe("PeopleStepView results", () => {
 
   it("lists only the people with problems, with plain status and fix advice", () => {
     setup({ peopleCount: 4, results: [ana, juan, mateo, pablo] });
-    const problems = screen.getAllByRole("list")[0];
-    expect(problems).toBeDefined();
+    const problems = screen.getByText("004 Mateo Ruiz").closest("ul");
+    expect(problems).not.toBeNull();
     expect(within(problems as HTMLElement).getByText("004 Mateo Ruiz")).toBeInTheDocument();
     expect(within(problems as HTMLElement).getByText("Needs a better photo")).toBeInTheDocument();
     expect(within(problems as HTMLElement).getByText(/3 faces found; each photo should show only one/)).toBeInTheDocument();
