@@ -11,6 +11,8 @@ import { PhotoLightbox } from "./PhotoLightbox";
 interface AddPersonFormProps {
   disabled: boolean;
   onAdd: (name: string, images: string[]) => void;
+  /** Closes the form without adding anyone. */
+  onCancel?: () => void;
 }
 
 const PHOTO = /\.(jpe?g|png)$/i;
@@ -20,7 +22,7 @@ function fileName(path: string): string {
 }
 
 /** Adds one person: their name, and their photos dropped on the box or chosen from the computer. */
-export function AddPersonForm({ disabled, onAdd }: AddPersonFormProps) {
+export function AddPersonForm({ disabled, onAdd, onCancel }: AddPersonFormProps) {
   const { t } = useTranslation();
   const [name, setName] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
@@ -89,7 +91,10 @@ export function AddPersonForm({ disabled, onAdd }: AddPersonFormProps) {
       onSubmit={submit}
       className="space-y-4 rounded-md border border-border bg-sunken p-4 sm:p-5"
     >
-      <h4 className="text-lg font-bold">{t("people.add.title")}</h4>
+      <h4 className="flex items-center gap-2 text-lg font-bold">
+        <UserPlus className="size-6 text-primary" aria-hidden />
+        {t("people.add.title")}
+      </h4>
 
       <div className="space-y-2">
         <label htmlFor={nameId} className="block font-bold">
@@ -181,16 +186,23 @@ export function AddPersonForm({ disabled, onAdd }: AddPersonFormProps) {
       )}
 
       <div className="space-y-2">
-        <Button
-          type="submit"
-          variant="primary"
-          size="lg"
-          disabled={!ready || disabled}
-          aria-describedby={hintId}
-        >
-          <UserPlus aria-hidden />
-          {t("people.add.submit")}
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            disabled={!ready || disabled}
+            aria-describedby={hintId}
+          >
+            <UserPlus aria-hidden />
+            {t("people.add.submit")}
+          </Button>
+          {onCancel && (
+            <Button type="button" variant="ghost" size="lg" onClick={onCancel}>
+              {t("common.cancel")}
+            </Button>
+          )}
+        </div>
         {!ready && (
           <p className="text-muted">
             {trimmed === ""

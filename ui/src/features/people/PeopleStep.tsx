@@ -43,6 +43,19 @@ export function PeopleStep({ peopleCount, onNext }: { peopleCount: number; onNex
     }
   }
 
+  async function updatePhotos(name: string, add: string[], remove: string[]) {
+    setCommandError(null);
+    if (add.length > 0) job.dispatch({ type: "job-started", job: "enroll" });
+    try {
+      await api.updatePersonPhotos(name, add, remove);
+      void client.invalidateQueries({ queryKey: ["people-photos"] });
+    } catch (error) {
+      if (add.length > 0) job.dispatch({ type: "job-ended", job: "enroll" });
+      setCommandError(toUserError(error));
+      void refreshSummary(client);
+    }
+  }
+
   return (
     <PeopleStepView
       peopleCount={peopleCount}
@@ -54,6 +67,7 @@ export function PeopleStep({ peopleCount, onNext }: { peopleCount: number; onNex
       error={commandError ?? jobError}
       onChoose={() => void choose()}
       onAddPerson={(name, images) => void addPerson(name, images)}
+      onUpdatePhotos={(name, add, remove) => void updatePhotos(name, add, remove)}
       onNext={onNext}
       onDismissError={() => {
         setCommandError(null);

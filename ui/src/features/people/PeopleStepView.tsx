@@ -1,12 +1,6 @@
 import type { TFunction } from "i18next";
-import {
-  AlertTriangle,
-  ArrowRight,
-  Check,
-  FolderOpen,
-  UserCheck,
-} from "lucide-react";
-import { type Ref, useEffect, useRef } from "react";
+import { AlertTriangle, ArrowRight, Check, FolderInput, FolderOpen, UserCheck, UserPlus, Users } from "lucide-react";
+import { type Ref, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -54,6 +48,8 @@ export interface PeopleStepViewProps {
   onChoose: () => void;
   /** Adds one person from a name and photos. Without it only the folder import is offered. */
   onAddPerson?: (name: string, images: string[]) => void;
+  /** Adds and/or removes photos of a person already added (one always stays). */
+  onUpdatePhotos?: (name: string, add: string[], remove: string[]) => void;
   /** Opens the next step (photos). Offered once someone has been added. */
   onNext?: () => void;
   onDismissError: () => void;
@@ -69,6 +65,7 @@ export function PeopleStepView({
   error,
   onChoose,
   onAddPerson,
+  onUpdatePhotos,
   onNext,
   onDismissError,
 }: PeopleStepViewProps) {
@@ -80,16 +77,29 @@ export function PeopleStepView({
   const summaryRef = useRef<HTMLHeadingElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
   const wasEnrolling = useRef(enrolling);
+  // Closed once someone is added; open from the start while there is nobody.
+  const [adding, setAdding] = useState(false);
+  // Counts finished enrollments, so the list of people reloads their photos.
+  const [round, setRound] = useState(0);
+  // Which people have their photos showing; kept here so it survives the list being reloaded.
+  const [openPeople, setOpenPeople] = useState<string[]>([]);
   useEffect(() => {
-    if (wasEnrolling.current && !enrolling)
-      (results ? summaryRef : chooseRef).current?.focus();
+    if (wasEnrolling.current && !enrolling) {
+      if (!onAddPerson) (results ? summaryRef : chooseRef).current?.focus();
+      setRound((n) => n + 1);
+    }
     wasEnrolling.current = enrolling;
-  }, [enrolling, results]);
+  }, [enrolling, results, onAddPerson]);
+  const showForm = adding || first;
+  const problemsOnly = results?.filter((p) => p.outcome === "noUsablePhoto") ?? [];
 
   return (
     <div className="space-y-6">
       <div className="space-y-2">
-        <h3 className="text-lg font-bold">{t("people.heading")}</h3>
+        <h3 className="flex items-center gap-2 text-lg font-bold">
+          <Users className="size-6 text-primary" aria-hidden />
+          {t("people.heading")}
+        </h3>
         <p>{t("people.explain")}</p>
       </div>
 
@@ -103,11 +113,7 @@ export function PeopleStepView({
         {error && (
           <ErrorBanner
             error={error}
-            actionLabel={
-              error.code === "busy"
-                ? undefined
-                : t("errors.chooseAnotherFolder")
-            }
+            actionLabel={error.code === "busy" ? undefined : t("errors.chooseAnotherFolder")}
             onAction={onChoose}
             onDismiss={onDismissError}
           />
@@ -116,63 +122,103 @@ export function PeopleStepView({
 
       {enrolling ? (
         <EnrollingBlock progress={progress} />
+      ) : onAddPerson ? (
+        <div className="animate-fade space-y-6">
+          {!first && (
+            <PeopleList
+              version={`${peopleCount}-${round}`}
+              disabled={busy}
+              onUpdate={onUpdatePhotos}
+              open={openPeople}
+              onOpenChange={(name, isOpen) =>
+                setOpenPeople((cur) => (isOpen ? [...cur, name] : cur.filter((n) => n !== name)))
+              }
+            />
+          )}
+
+          {showForm ? (
+            <AddPersonForm
+              disabled={busy}
+              onAdd={(name, images) => {
+                setAdding(false);
+                onAddPerson(name, images);
+              }}
+              onCancel={first ? undefined : () => setAdding(false)}
+            />
+          ) : (
+            <Button variant="secondary" size="lg" disabled={busy} onClick={() => setAdding(true)}>
+              <UserPlus aria-hidden />
+              {t("people.addButton")}
+            </Button>
+          )}
+
+          {!first && onNext && !showForm && (
+            <Button size="lg" variant="primary" onClick={onNext} className="w-full sm:w-auto">
+              {t("steps.next.photos")}
+              <ArrowRight aria-hidden />
+            </Button>
+          )}
+
+          <Reveal show={problemsOnly.length > 0}>
+            <EnrollResults people={problemsOnly} headingRef={summaryRef} />
+          </Reveal>
+
+          <HelpToggle label={t("people.optionalTitle")} icon={FolderInput} className="border-t border-border pt-3">
+            <div className="space-y-3">
+              <p className="text-muted">{t("people.add.folderHelp")}</p>
+              <Button ref={chooseRef} variant="secondary" onClick={onChoose} disabled={busy}>
+                <FolderOpen aria-hidden />
+                {first ? t("people.choose") : t("people.chooseAgain")}
+              </Button>
+              <HelpToggle label={t("people.howTo")}>
+                <FolderExample />
+              </HelpToggle>
+            </div>
+          </HelpToggle>
+          <Reveal show={busy}>
+            <BusyNote job={busyJob} />
+          </Reveal>
+        </div>
       ) : (
         <div className="animate-fade space-y-4">
-          {onAddPerson && <AddPersonForm disabled={busy} onAdd={onAddPerson} />}
-          {onAddPerson && (
-            <div className="space-y-1">
-              <p className="font-bold">{t("people.add.folderTitle")}</p>
-              <p className="text-muted">{t("people.add.folderHelp")}</p>
-            </div>
-          )}
           <Button
             ref={chooseRef}
-            size={first && !onAddPerson ? "lg" : "default"}
-            variant={first && !onAddPerson ? "primary" : "secondary"}
+            size={first ? "lg" : "default"}
+            variant={first ? "primary" : "secondary"}
             onClick={onChoose}
             disabled={busy}
-            className={first && !onAddPerson ? "w-full sm:w-auto" : undefined}
+            className={first ? "w-full sm:w-auto" : undefined}
           >
             <FolderOpen aria-hidden />
             {first ? t("people.choose") : t("people.chooseAgain")}
           </Button>
-          {onAddPerson && (
-            <HelpToggle label={t("people.howTo")}>
-              <FolderExample />
-            </HelpToggle>
-          )}
           <Reveal show={busy}>
             <BusyNote job={busyJob} />
           </Reveal>
         </div>
       )}
 
-      {onAddPerson && !enrolling && peopleCount > 0 && (
-        <PeopleList version={peopleCount} />
+      {!onAddPerson && (
+        <>
+          <Reveal show={peopleCount > 0 && !enrolling && !results}>
+            <p className="flex items-center gap-2 font-semibold text-success-ink">
+              <UserCheck className="size-6" aria-hidden />
+              {t("people.countReady", { count: peopleCount })}
+            </p>
+          </Reveal>
+
+          <Reveal show={Boolean(results) && !enrolling}>
+            {results && <EnrollResults people={results} headingRef={summaryRef} />}
+          </Reveal>
+
+          <Reveal show={peopleCount > 0 && !enrolling && Boolean(onNext)}>
+            <Button size="lg" variant="primary" onClick={onNext} className="w-full sm:w-auto">
+              {t("steps.next.photos")}
+              <ArrowRight aria-hidden />
+            </Button>
+          </Reveal>
+        </>
       )}
-
-      <Reveal show={peopleCount > 0 && !enrolling && !results}>
-        <p className="flex items-center gap-2 font-semibold text-success-ink">
-          <UserCheck className="size-6" aria-hidden />
-          {t("people.countReady", { count: peopleCount })}
-        </p>
-      </Reveal>
-
-      <Reveal show={Boolean(results) && !enrolling}>
-        {results && <EnrollResults people={results} headingRef={summaryRef} />}
-      </Reveal>
-
-      <Reveal show={peopleCount > 0 && !enrolling && Boolean(onNext)}>
-        <Button
-          size="lg"
-          variant="primary"
-          onClick={onNext}
-          className="w-full sm:w-auto"
-        >
-          {t("steps.next.photos")}
-          <ArrowRight aria-hidden />
-        </Button>
-      </Reveal>
     </div>
   );
 }
