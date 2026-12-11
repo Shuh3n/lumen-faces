@@ -12,6 +12,8 @@ interface ConsentDialogProps {
   onCancel: () => void;
 }
 
+const GUIDE_STEPS = ["step1", "step2", "step3"] as const;
+
 /** Shown on every project creation: consent must cover face recognition, not only photography. */
 export function ConsentDialog({ open, onConfirm, onCancel }: ConsentDialogProps) {
   const { t } = useTranslation();
@@ -51,6 +53,29 @@ export function ConsentDialog({ open, onConfirm, onCancel }: ConsentDialogProps)
       <DialogContent>
         <DialogTitle>{t("projects.consent.title")}</DialogTitle>
         <DialogDescription>{t("projects.consent.intro")}</DialogDescription>
+
+        <section aria-labelledby="guide-title" className="mt-5 space-y-3">
+          <h3 id="guide-title" className="font-bold">
+            {t("projects.guide.title")}
+          </h3>
+          <ol className="space-y-3">
+            {GUIDE_STEPS.map((step, index) => (
+              <li key={step} className="flex gap-3">
+                <span
+                  aria-hidden
+                  className="grid size-7 shrink-0 place-content-center rounded-full bg-primary font-bold text-on-primary"
+                >
+                  {index + 1}
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-semibold">{t(`projects.guide.${step}Title`)}</span>
+                  <span className="block text-muted">{t(`projects.guide.${step}Body`)}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="rounded-md bg-primary-soft p-3 text-on-primary-soft">{t("projects.guide.noZip")}</p>
+        </section>
 
         <label htmlFor="consent" className="mt-5 flex min-h-11 items-start gap-3 rounded-md border-2 border-transparent bg-sunken p-4 transition-interactive hover:border-primary hover:bg-primary-soft">
           <Checkbox
