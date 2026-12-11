@@ -14,6 +14,7 @@ export const commands = {
 	listRoots: (options?: InvokeOptions) => typedError<RootInfo[], AppError>(__TAURI_INVOKE("list_roots", undefined, options)),
 	addRoot: (path: string, options?: InvokeOptions) => typedError<RootInfo, AppError>(__TAURI_INVOKE("add_root", { path }, options)),
 	remapRoot: (id: number, path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("remap_root", { id, path }, options)),
+	removeRoot: (id: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("remove_root", { id }, options)),
 	scan: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("scan", undefined, options)),
 	enrollFolder: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("enroll_folder", { path }, options)),
 	startProcessing: (options: EngineOptions | null, _options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("start_processing", { options }, _options)),

@@ -541,6 +541,12 @@ const mockApi: Api = {
     );
     return null;
   },
+  async removeRoot(id) {
+    requireProject();
+    requireFree();
+    state.roots = state.roots.filter((root) => root.id !== id);
+    return null;
+  },
   async scan() {
     requireProject();
     requireFree();

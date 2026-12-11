@@ -115,6 +115,7 @@ const realApi = {
   listRoots: () => unwrap(commands.listRoots()),
   addRoot: (path: string) => unwrap(commands.addRoot(path)),
   remapRoot: (id: number, path: string) => unwrap(commands.remapRoot(id, path)),
+  removeRoot: (id: number) => unwrap(commands.removeRoot(id)),
   scan: () => unwrap(commands.scan()),
   enrollFolder: (path: string) => unwrap(commands.enrollFolder(path)),
   startProcessing: (options: Parameters<typeof commands.startProcessing>[0] = null) =>
