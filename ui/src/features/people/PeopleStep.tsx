@@ -31,6 +31,18 @@ export function PeopleStep({ peopleCount, onNext }: { peopleCount: number; onNex
     }
   }
 
+  async function addPerson(name: string, images: string[]) {
+    setCommandError(null);
+    job.dispatch({ type: "job-started", job: "enroll" });
+    try {
+      await api.addPerson(name, images);
+    } catch (error) {
+      job.dispatch({ type: "job-ended", job: "enroll" });
+      setCommandError(toUserError(error));
+      void refreshSummary(client);
+    }
+  }
+
   return (
     <PeopleStepView
       peopleCount={peopleCount}
@@ -41,6 +53,7 @@ export function PeopleStep({ peopleCount, onNext }: { peopleCount: number; onNex
       results={job.enrollResult}
       error={commandError ?? jobError}
       onChoose={() => void choose()}
+      onAddPerson={(name, images) => void addPerson(name, images)}
       onNext={onNext}
       onDismissError={() => {
         setCommandError(null);

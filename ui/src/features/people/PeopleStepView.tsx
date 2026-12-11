@@ -17,6 +17,7 @@ import { useFocusOnMount } from "../../lib/use-focus";
 import { cn } from "../../lib/utils";
 import { displayName, hintKey, isProblem, summarizeEnrollment } from "./feedback";
 import { HelpToggle } from "../../components/help-toggle";
+import { AddPersonForm } from "./AddPersonForm";
 import { FolderExample } from "./FolderExample";
 
 export interface PeopleStepViewProps {
@@ -30,6 +31,8 @@ export interface PeopleStepViewProps {
   results: EnrolledPerson[] | null;
   error: UserError | null;
   onChoose: () => void;
+  /** Adds one person from a name and photos. Without it only the folder import is offered. */
+  onAddPerson?: (name: string, images: string[]) => void;
   /** Opens the next step (photos). Offered once someone has been added. */
   onNext?: () => void;
   onDismissError: () => void;
@@ -44,6 +47,7 @@ export function PeopleStepView({
   results,
   error,
   onChoose,
+  onAddPerson,
   onNext,
   onDismissError,
 }: PeopleStepViewProps) {
@@ -67,9 +71,11 @@ export function PeopleStepView({
         <p>{t("people.explain")}</p>
       </div>
 
-      <HelpToggle label={t("people.howTo")}>
-        <FolderExample />
-      </HelpToggle>
+      {!onAddPerson && (
+        <HelpToggle label={t("people.howTo")}>
+          <FolderExample />
+        </HelpToggle>
+      )}
 
       <Reveal show={Boolean(error)}>
         {error && (
@@ -85,18 +91,30 @@ export function PeopleStepView({
       {enrolling ? (
         <EnrollingBlock progress={progress} />
       ) : (
-        <div className="animate-fade space-y-3">
+        <div className="animate-fade space-y-4">
+          {onAddPerson && <AddPersonForm disabled={busy} onAdd={onAddPerson} />}
+          {onAddPerson && (
+            <div className="space-y-1">
+              <p className="font-bold">{t("people.add.folderTitle")}</p>
+              <p className="text-muted">{t("people.add.folderHelp")}</p>
+            </div>
+          )}
           <Button
             ref={chooseRef}
-            size={first ? "lg" : "default"}
-            variant={first ? "primary" : "secondary"}
+            size={first && !onAddPerson ? "lg" : "default"}
+            variant={first && !onAddPerson ? "primary" : "secondary"}
             onClick={onChoose}
             disabled={busy}
-            className={first ? "w-full sm:w-auto" : undefined}
+            className={first && !onAddPerson ? "w-full sm:w-auto" : undefined}
           >
             <FolderOpen aria-hidden />
             {first ? t("people.choose") : t("people.chooseAgain")}
           </Button>
+          {onAddPerson && (
+            <HelpToggle label={t("people.howTo")}>
+              <FolderExample />
+            </HelpToggle>
+          )}
           <Reveal show={busy}>
             <BusyNote job={busyJob} />
           </Reveal>
