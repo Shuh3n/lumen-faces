@@ -140,7 +140,7 @@
     "naming4": "Las carpetas sin número y guion bajo (como solo “Ana”) no se toman en cuenta.",
     "naming5": "Las fotos van directo dentro de la carpeta de la persona, no en otra subcarpeta.",
     "choose": "Elegir la carpeta de personas",
-    "chooseAgain": "Añadir o actualizar personas",
+    "chooseAgain": "Importar otra carpeta de personas",
     "pickTitle": "Elige la carpeta que tiene una carpeta por persona",
     "countReady_one": "{{count}} persona lista",
     "countReady_other": "{{count}} personas listas",

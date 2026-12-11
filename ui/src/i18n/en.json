@@ -140,7 +140,7 @@
     "naming4": "Folders without a number and underscore (like just “Ana”) are ignored.",
     "naming5": "Photos go straight inside the person's folder, not in another subfolder.",
     "choose": "Choose the people folder",
-    "chooseAgain": "Add or update people",
+    "chooseAgain": "Import another people folder",
     "pickTitle": "Choose the folder that has one folder per person",
     "countReady_one": "{{count}} person ready",
     "countReady_other": "{{count}} people ready",

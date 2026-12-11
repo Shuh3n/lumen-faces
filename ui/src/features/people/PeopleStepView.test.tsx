@@ -51,7 +51,7 @@ describe("PeopleStepView hand-off", () => {
     const handlers = setup({ peopleCount: 3 });
     const next = screen.getByRole("button", { name: "Next: choose the event photos" });
     expect(next).toHaveClass("bg-primary");
-    expect(screen.getByRole("button", { name: "Add or update people" })).not.toHaveClass("bg-primary");
+    expect(screen.getByRole("button", { name: "Import another people folder" })).not.toHaveClass("bg-primary");
     await userEvent.click(next);
     expect(handlers.onNext).toHaveBeenCalledOnce();
   });
