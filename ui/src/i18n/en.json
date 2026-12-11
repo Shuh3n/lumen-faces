@@ -158,6 +158,16 @@
     "explain": "Add the folder with the photos. Lumen only reads them. Your originals are never changed or moved.",
     "add": "Add a photo folder",
     "firstAddPeople": "First, add the people",
+    "formats": "Lumen reads JPG, JPEG and PNG photos, including those in subfolders. Other formats, like HEIC (iPhone) or RAW, are skipped and we tell you.",
+    "remove": {
+      "short": "Remove",
+      "open": "Remove the folder {{name}}",
+      "title": "Remove the folder “{{name}}”?",
+      "forgets": "Lumen will stop using this folder and forget its photos and the faces it found in them. You can add it again whenever you like.",
+      "kept": "Your photos on the disk are not touched.",
+      "confirm": "Yes, remove",
+      "cancel": "No, keep it"
+    },
     "addAnother": "Add another folder",
     "pickTitle": "Choose a folder with photos",
     "rootsTitle": "Photo folders",

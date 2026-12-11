@@ -52,6 +52,7 @@ export interface PhotosStepViewProps {
   onNext: () => void;
   onAddFolder: () => void;
   onRemapRoot: (id: number) => void;
+  onRemoveRoot: (id: number) => void;
   onStart: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -81,6 +82,7 @@ export function PhotosStepView(props: PhotosStepViewProps) {
         <div className="space-y-2">
           <h3 className="text-lg font-bold">{t("photos.heading")}</h3>
           <p>{t("photos.explain")}</p>
+          <p className="text-muted">{t("photos.formats")}</p>
         </div>
       </Reveal>
 
@@ -113,7 +115,7 @@ export function PhotosStepView(props: PhotosStepViewProps) {
             <ScanProgressView scan={props.scan} />
           </Reveal>
 
-          <RootList roots={props.roots} disabled={locked} onRemap={props.onRemapRoot} />
+          <RootList roots={props.roots} disabled={locked} onRemap={props.onRemapRoot} onRemove={props.onRemoveRoot} />
 
           <WaitingNotice
             waiting={waitingRoots}

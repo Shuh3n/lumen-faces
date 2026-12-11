@@ -158,6 +158,16 @@
     "explain": "Añade la carpeta con las fotos. Lumen solo las lee. Tus originales nunca se cambian ni se mueven.",
     "add": "Añadir una carpeta de fotos",
     "firstAddPeople": "Primero añade a las personas",
+    "formats": "Lumen lee fotos JPG, JPEG y PNG, también dentro de subcarpetas. Otros formatos, como HEIC (iPhone) o RAW, se omiten y te avisamos.",
+    "remove": {
+      "short": "Quitar",
+      "open": "Quitar la carpeta {{name}}",
+      "title": "¿Quitar la carpeta “{{name}}”?",
+      "forgets": "Lumen dejará de usar esta carpeta y olvidará sus fotos y las caras que encontró en ellas. Podrás añadirla otra vez cuando quieras.",
+      "kept": "Tus fotos en el disco no se tocan.",
+      "confirm": "Sí, quitar",
+      "cancel": "No, conservar"
+    },
     "addAnother": "Añadir otra carpeta",
     "pickTitle": "Elige una carpeta con fotos",
     "rootsTitle": "Carpetas de fotos",

@@ -13,6 +13,7 @@ function setup(overrides: Partial<PhotosStepViewProps> = {}) {
     onNext: vi.fn(),
     onAddFolder: vi.fn(),
     onRemapRoot: vi.fn(),
+    onRemoveRoot: vi.fn(),
     onStart: vi.fn(),
     onPause: vi.fn(),
     onResume: vi.fn(),
@@ -184,6 +185,20 @@ describe("PhotosStepView when idle", () => {
     expect(screen.getByText("Not connected")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Choose where it is now" }));
     expect(handlers.onRemapRoot).toHaveBeenCalledWith(7);
+  });
+
+  it("removes a folder only after confirming, and says the photos on disk stay", async () => {
+    const handlers = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Remove the folder Camp" }));
+    expect(handlers.onRemoveRoot).not.toHaveBeenCalled();
+    expect(screen.getByText("Your photos on the disk are not touched.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, remove" }));
+    expect(handlers.onRemoveRoot).toHaveBeenCalledWith(1);
+  });
+
+  it("says which image formats Lumen reads", () => {
+    setup();
+    expect(screen.getByText(/JPG, JPEG and PNG/)).toBeInTheDocument();
   });
 
   it("explains problem photos in plain language behind a disclosure", async () => {

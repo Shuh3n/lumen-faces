@@ -5,14 +5,16 @@ import type { RootInfo } from "../../api";
 import { AnimatedList } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
+import { RemoveRootButton } from "./RemoveRootButton";
 
 interface RootListProps {
   roots: RootInfo[];
   disabled: boolean;
   onRemap: (id: number) => void;
+  onRemove: (id: number) => void;
 }
 
-export function RootList({ roots, disabled, onRemap }: RootListProps) {
+export function RootList({ roots, disabled, onRemap, onRemove }: RootListProps) {
   const { t } = useTranslation();
   if (roots.length === 0) return null;
   return (
@@ -50,6 +52,7 @@ export function RootList({ roots, disabled, onRemap }: RootListProps) {
                 {t("photos.remap")}
               </Button>
             )}
+            <RemoveRootButton label={root.label} disabled={disabled} onConfirm={() => onRemove(root.id)} />
           </div>
         )}
       />

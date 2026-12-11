@@ -70,6 +70,12 @@ export function PhotosStep({ summary, onGoToPeople, onNext }: PhotosStepProps) {
     }, "scan");
   };
 
+  const removeRoot = (id: number) =>
+    void attempt(async () => {
+      await api.removeRoot(id);
+      await refreshSummary(client);
+    });
+
   return (
     <PhotosStepView
       roots={summary.roots}
@@ -92,6 +98,7 @@ export function PhotosStep({ summary, onGoToPeople, onNext }: PhotosStepProps) {
       onNext={onNext}
       onAddFolder={() => void addFolder()}
       onRemapRoot={(id) => void remap(id)}
+      onRemoveRoot={removeRoot}
       onStart={start}
       onPause={() => void attempt(() => api.pauseProcessing())}
       onResume={() => void attempt(() => api.resumeProcessing())}
