@@ -20,7 +20,8 @@
     "projectLabel": "Proyecto",
     "close": "Volver al inicio",
     "settings": "Ajustes",
-    "closeBusy": "Todavía hay una tarea en marcha. Espera a que termine, o detén la búsqueda."
+    "closeBusy": "Todavía hay una tarea en marcha. Espera a que termine, o detén la búsqueda.",
+    "openFolder": "Abrir carpeta del proyecto"
   },
   "projects": {
     "title": "Te damos la bienvenida a Lumen",
@@ -127,7 +128,11 @@
       "needName": "Escribe el nombre para poder continuar.",
       "needPhotos": "Elige al menos una foto para poder continuar.",
       "folderTitle": "¿Ya tienes una carpeta por cada persona?",
-      "folderHelp": "Elige la carpeta principal y Lumen añade a todas de una vez."
+      "folderHelp": "Elige la carpeta principal y Lumen añade a todas de una vez.",
+      "open": "Ver {{file}} en grande",
+      "previewTitle": "Vista previa de la foto",
+      "replace": "Elegir otra foto",
+      "removeThis": "Quitar esta foto"
     },
     "howTo": "¿Cómo nombro las carpetas?",
     "exampleRoot": "Personas",
@@ -179,7 +184,15 @@
     },
     "fixHowTo": "Para arreglarlo, cambia las fotos de esa carpeta y vuelve a elegir la carpeta de personas.",
     "emptyResult": "No se encontraron carpetas de personas allí.",
-    "noFolderHint": "¿No sabes cómo hacerlo? Mira el ejemplo de arriba."
+    "noFolderHint": "¿No sabes cómo hacerlo? Mira el ejemplo de arriba.",
+    "list": {
+      "title_one": "{{count}} persona añadida",
+      "title_other": "{{count}} personas añadidas",
+      "photos_one": "{{count}} foto",
+      "photos_other": "{{count}} fotos",
+      "see": "Ver fotos",
+      "open": "Ver {{file}} en grande"
+    }
   },
   "photos": {
     "heading": "¿Dónde están las fotos del evento?",

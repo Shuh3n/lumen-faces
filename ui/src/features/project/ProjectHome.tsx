@@ -10,18 +10,37 @@ import { Callout } from "../../components/ui/callout";
 import { toUserError, type UserError } from "../../lib/errors";
 import { scrollBehavior } from "../../lib/use-focus";
 import { useJobStore } from "../../state/job-store";
-import { refreshSummary, setOpenProject, useLastExport } from "../../state/queries";
+import {
+  refreshSummary,
+  setOpenProject,
+  useLastExport,
+} from "../../state/queries";
 import { useShareStore } from "../../state/share-store";
 import { hasProblems } from "../people/feedback";
 import { RecoveryNotice } from "./RecoveryNotice";
 import { StepCard } from "./StepCard";
-import { deriveSteps, isStepLocked, type StepId, STEP_ORDER, type StepStatus, stepIsWorking } from "./steps";
+import {
+  deriveSteps,
+  isStepLocked,
+  type StepId,
+  STEP_ORDER,
+  type StepStatus,
+  stepIsWorking,
+} from "./steps";
 
 // Each step's panel loads when its card is first opened.
-const PeopleStep = lazy(() => import("../people/PeopleStep").then((m) => ({ default: m.PeopleStep })));
-const PhotosStep = lazy(() => import("../photos/PhotosStep").then((m) => ({ default: m.PhotosStep })));
-const ResultsStep = lazy(() => import("../results/ResultsStep").then((m) => ({ default: m.ResultsStep })));
-const ShareStep = lazy(() => import("../share/ShareStep").then((m) => ({ default: m.ShareStep })));
+const PeopleStep = lazy(() =>
+  import("../people/PeopleStep").then((m) => ({ default: m.PeopleStep })),
+);
+const PhotosStep = lazy(() =>
+  import("../photos/PhotosStep").then((m) => ({ default: m.PhotosStep })),
+);
+const ResultsStep = lazy(() =>
+  import("../results/ResultsStep").then((m) => ({ default: m.ResultsStep })),
+);
+const ShareStep = lazy(() =>
+  import("../share/ShareStep").then((m) => ({ default: m.ShareStep })),
+);
 
 interface ProjectHomeProps {
   summary: ProjectSummary;
@@ -32,7 +51,12 @@ interface ProjectHomeProps {
   onOpenPeople: () => void;
 }
 
-export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeople }: ProjectHomeProps) {
+export function ProjectHome({
+  summary,
+  onOpenSettings,
+  onOpenReview,
+  onOpenPeople,
+}: ProjectHomeProps) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const activeJob = useJobStore((s) => s.activeJob);
@@ -47,15 +71,22 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
   const steps = deriveSteps(
     summary,
     { activeJob, runState, exportState },
-    { hasExport: last.data != null, unfinished: last.data?.unfinished === true },
+    {
+      hasExport: last.data != null,
+      unfinished: last.data?.unfinished === true,
+    },
   );
   const hasExport = last.data != null;
   const locked = (id: StepId) => isStepLocked(id, summary, hasExport);
-  const requested: StepId | null = chosen === "none" ? null : (chosen ?? steps.current);
-  const expanded: StepId | null = requested && !locked(requested) ? requested : null;
+  const requested: StepId | null =
+    chosen === "none" ? null : (chosen ?? steps.current);
+  const expanded: StepId | null =
+    requested && !locked(requested) ? requested : null;
 
   // Step headings, so a hand-off can scroll to the next card and put focus on it.
-  const headings = useRef<Partial<Record<StepId, HTMLHeadingElement | null>>>({});
+  const headings = useRef<Partial<Record<StepId, HTMLHeadingElement | null>>>(
+    {},
+  );
   const [arrival, setArrival] = useState<StepId | null>(null);
 
   // When the flow moves on (a step finishes), follow it instead of staying on an old card.
@@ -65,7 +96,10 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
   useEffect(() => {
     const before = previous.current;
     previous.current = steps.current;
-    const stayOnPeople = before === "people" && (hasProblems(useJobStore.getState().enrollResult) || summary.peopleCount > 0);
+    const stayOnPeople =
+      before === "people" &&
+      (hasProblems(useJobStore.getState().enrollResult) ||
+        summary.peopleCount > 0);
     setChosen(stayOnPeople ? "people" : null);
     if (before !== steps.current && !stayOnPeople) setArrival(steps.current);
   }, [steps.current]);
@@ -121,11 +155,19 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
         : t("steps.people.summaryNone"),
     photos:
       summary.counts.total > 0
-        ? t("steps.photos.summary", { count: summary.counts.total - summary.counts.pending - summary.counts.processing })
+        ? t("steps.photos.summary", {
+            count:
+              summary.counts.total -
+              summary.counts.pending -
+              summary.counts.processing,
+          })
         : t("steps.photos.summaryNone"),
     results:
       steps.results === "done" || steps.resultsToCheck
-        ? t("steps.results.summary", { auto: summary.decisions.auto, review: summary.decisions.review })
+        ? t("steps.results.summary", {
+            auto: summary.decisions.auto,
+            review: summary.decisions.review,
+          })
         : t("steps.results.summaryNone"),
     share: steps.shareUnfinished
       ? t("steps.share.summaryUnfinished")
@@ -148,66 +190,88 @@ export function ProjectHome({ summary, onOpenSettings, onOpenReview, onOpenPeopl
         projectName={summary.name}
         onCloseProject={() => void closeProject()}
         onOpenSettings={onOpenSettings}
+        onOpenFolder={() => void api.openProjectFolder().catch(() => undefined)}
       />
       <main className="mx-auto max-w-3xl space-y-4 px-4 py-8">
         <Reveal show={Boolean(closeError)}>
           {closeError && (
             <Callout tone="warn">
-              {closeError.code === "busy" ? t("topBar.closeBusy") : closeError.message || t("errors.generic")}
+              {closeError.code === "busy"
+                ? t("topBar.closeBusy")
+                : closeError.message || t("errors.generic")}
             </Callout>
           )}
         </Reveal>
 
         <Reveal show={Boolean(summary.recovery)}>
           {summary.recovery && (
-            <RecoveryNotice restoredAt={summary.recovery.restoredAt ?? null} onDismiss={() => void dismissRecovery()} />
+            <RecoveryNotice
+              restoredAt={summary.recovery.restoredAt ?? null}
+              onDismiss={() => void dismissRecovery()}
+            />
           )}
         </Reveal>
 
         {STEP_ORDER.map((id, index) => (
-          <StepCard
+          <div
             key={id}
-            id={`step-${id}`}
-            number={index + 1}
-            title={titles[id]}
-            summary={summaries[id]}
-            status={status[id]}
-            statusLabel={
-              id === "results" && steps.resultsToCheck
-                ? t("steps.status.toCheck")
-                : id === "share" && steps.shareUnfinished
-                  ? t("steps.status.toContinue")
-                  : undefined
-            }
-            working={stepIsWorking(id, { activeJob, runState, exportState })}
-            headingRef={(node) => {
-              headings.current[id] = node;
-            }}
-            expanded={expanded === id}
-            locked={locked(id)}
-            lockedHint={id === "people" ? undefined : t(`steps.locked.${id}`)}
-            onToggle={() => setChosen(expanded === id ? "none" : id)}
+            className="animate-enter"
+            style={{ animationDelay: `${index * 90}ms` }}
           >
-            <Suspense fallback={<ScreenLoading compact />}>
-              {/* Fades in when the panel's code arrives, instead of popping in after the spinner. */}
-              <div className="animate-rise">
-                {id === "people" && <PeopleStep peopleCount={summary.peopleCount} onNext={() => goTo("photos")} />}
-                {id === "photos" && (
-                  <PhotosStep summary={summary} onGoToPeople={() => goTo("people")} onNext={() => goTo("results")} />
-                )}
-                {id === "results" && (
-                  <ResultsStep
-                    summary={summary}
-                    photosReady={steps.photos === "done"}
-                    onReview={onOpenReview}
-                    onOpenPeople={onOpenPeople}
-                    onNext={() => goTo("share")}
-                  />
-                )}
-                {id === "share" && <ShareStep summary={summary} onReview={onOpenReview} />}
-              </div>
-            </Suspense>
-          </StepCard>
+            <StepCard
+              id={`step-${id}`}
+              number={index + 1}
+              title={titles[id]}
+              summary={summaries[id]}
+              status={status[id]}
+              statusLabel={
+                id === "results" && steps.resultsToCheck
+                  ? t("steps.status.toCheck")
+                  : id === "share" && steps.shareUnfinished
+                    ? t("steps.status.toContinue")
+                    : undefined
+              }
+              working={stepIsWorking(id, { activeJob, runState, exportState })}
+              headingRef={(node) => {
+                headings.current[id] = node;
+              }}
+              expanded={expanded === id}
+              locked={locked(id)}
+              lockedHint={id === "people" ? undefined : t(`steps.locked.${id}`)}
+              onToggle={() => setChosen(expanded === id ? "none" : id)}
+            >
+              <Suspense fallback={<ScreenLoading compact />}>
+                {/* Fades in when the panel's code arrives, instead of popping in after the spinner. */}
+                <div className="animate-rise">
+                  {id === "people" && (
+                    <PeopleStep
+                      peopleCount={summary.peopleCount}
+                      onNext={() => goTo("photos")}
+                    />
+                  )}
+                  {id === "photos" && (
+                    <PhotosStep
+                      summary={summary}
+                      onGoToPeople={() => goTo("people")}
+                      onNext={() => goTo("results")}
+                    />
+                  )}
+                  {id === "results" && (
+                    <ResultsStep
+                      summary={summary}
+                      photosReady={steps.photos === "done"}
+                      onReview={onOpenReview}
+                      onOpenPeople={onOpenPeople}
+                      onNext={() => goTo("share")}
+                    />
+                  )}
+                  {id === "share" && (
+                    <ShareStep summary={summary} onReview={onOpenReview} />
+                  )}
+                </div>
+              </Suspense>
+            </StepCard>
+          </div>
         ))}
       </main>
     </>

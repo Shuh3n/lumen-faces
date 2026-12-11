@@ -255,6 +255,24 @@
   animation: lumen-fade var(--duration) var(--ease) both;
 }
 
+@keyframes lumen-enter {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+    filter: blur(8px);
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+/* A soft arrival: blurred and a little low, then clear. Stagger with animation-delay. */
+@utility animate-enter {
+  animation: lumen-enter 520ms var(--ease) both;
+}
+
 @utility animate-pop {
   animation: lumen-pop var(--duration) var(--ease) both;
 }

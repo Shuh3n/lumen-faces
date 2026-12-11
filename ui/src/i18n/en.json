@@ -20,7 +20,8 @@
     "projectLabel": "Project",
     "close": "Back to start",
     "settings": "Settings",
-    "closeBusy": "A task is still running. Wait until it finishes, or stop the search."
+    "closeBusy": "A task is still running. Wait until it finishes, or stop the search.",
+    "openFolder": "Open project folder"
   },
   "projects": {
     "title": "Welcome to Lumen",
@@ -127,7 +128,11 @@
       "needName": "Type the name to continue.",
       "needPhotos": "Choose at least one photo to continue.",
       "folderTitle": "Already have one folder per person?",
-      "folderHelp": "Choose the main folder and Lumen adds everyone at once."
+      "folderHelp": "Choose the main folder and Lumen adds everyone at once.",
+      "open": "See {{file}} larger",
+      "previewTitle": "Photo preview",
+      "replace": "Choose another photo",
+      "removeThis": "Remove this photo"
     },
     "howTo": "How do I name the folders?",
     "exampleRoot": "People",
@@ -179,7 +184,15 @@
     },
     "fixHowTo": "To fix it, change the photos in that folder, then choose the people folder again.",
     "emptyResult": "No people folders were found there.",
-    "noFolderHint": "Not sure how? Check the example above."
+    "noFolderHint": "Not sure how? Check the example above.",
+    "list": {
+      "title_one": "{{count}} person added",
+      "title_other": "{{count}} people added",
+      "photos_one": "{{count}} photo",
+      "photos_other": "{{count}} photos",
+      "see": "See photos",
+      "open": "See {{file}} larger"
+    }
   },
   "photos": {
     "heading": "Where are the event photos?",
