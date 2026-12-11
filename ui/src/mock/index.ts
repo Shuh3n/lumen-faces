@@ -567,6 +567,30 @@ const mockApi: Api = {
     simulateEnroll();
     return null;
   },
+  async addPerson(name, images) {
+    requireProject();
+    requireFree();
+    if (name.trim() === "") fail("name_required", "Type a name for this person.");
+    if (images.length === 0) fail("no_images", "Add at least one JPG or PNG photo of this person.");
+    state.job = "enroll";
+    state.people += 1;
+    bus.enrollProgress.emit({ person: name, done: 0, total: 1 });
+    later(600, () => {
+      state.job = null;
+      bus.enrollProgress.emit({ person: name, done: 1, total: 1 });
+      bus.enrollFinished.emit({
+        people: [
+          {
+            name,
+            accepted: images.length,
+            outcome: "enrolled",
+            feedback: images.map((path) => ({ file: path.split(/[\\/]/).pop() ?? path, result: "accepted" })),
+          },
+        ],
+      });
+    });
+    return null;
+  },
   async startProcessing(options: EngineOptions | null = null) {
     requireProject();
     requireFree();
@@ -827,6 +851,31 @@ const backend: Backend = {
   pickFolder: async () => {
     await wait(250);
     return FOLDERS[pickerCalls++ % FOLDERS.length] ?? null;
+  },
+  pickImages: async () => {
+    await wait(250);
+    return ["C:\\Users\\Demo\\Pictures\\retrato-1.jpg", "C:\\Users\\Demo\\Pictures\\retrato-2.jpg", "C:\\Users\\Demo\\Pictures\\retrato-3.png"];
+  },
+  // A browser never reveals the real path of a dropped file, so the demo uses the file names.
+  listenFileDrops: async ({ onHover, onDrop }) => {
+    const over = (e: DragEvent) => {
+      e.preventDefault();
+      onHover(true);
+    };
+    const leave = () => onHover(false);
+    const drop = (e: DragEvent) => {
+      e.preventDefault();
+      onHover(false);
+      onDrop(Array.from(e.dataTransfer?.files ?? []).map((f) => `C:\\Users\\Demo\\Pictures\\${f.name}`));
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+    };
   },
   pickSaveFile: async (_title, defaultName) => {
     await wait(250);

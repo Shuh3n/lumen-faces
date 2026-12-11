@@ -118,6 +118,7 @@ const realApi = {
   removeRoot: (id: number) => unwrap(commands.removeRoot(id)),
   scan: () => unwrap(commands.scan()),
   enrollFolder: (path: string) => unwrap(commands.enrollFolder(path)),
+  addPerson: (name: string, images: string[]) => unwrap(commands.addPerson(name, images)),
   startProcessing: (options: Parameters<typeof commands.startProcessing>[0] = null) =>
     unwrap(commands.startProcessing(options)),
   pauseProcessing: () => unwrap(commands.pauseProcessing()),
@@ -185,6 +186,16 @@ export interface Backend {
   pickFolder: (title: string) => Promise<string | null>;
   /** "Save as" dialog; `null` when the person cancels. */
   pickSaveFile: (title: string, defaultName: string) => Promise<string | null>;
+  /** Photo picker (JPG and PNG, several at once); empty when the person cancels. */
+  pickImages: (title: string) => Promise<string[]>;
+  /** Calls back while files are dragged over the window and when they are dropped. */
+  listenFileDrops: (handlers: FileDropHandlers) => Promise<() => void>;
+}
+
+export interface FileDropHandlers {
+  /** `true` while something is dragged over the window, `false` when it leaves or is dropped. */
+  onHover: (over: boolean) => void;
+  onDrop: (paths: string[]) => void;
 }
 
 let override: Backend | null = null;
@@ -216,6 +227,36 @@ export async function pickFolder(title: string): Promise<string | null> {
   const { open } = await import("@tauri-apps/plugin-dialog");
   const chosen = await open({ directory: true, multiple: false, title });
   return typeof chosen === "string" ? chosen : null;
+}
+
+/** Opens the system photo picker. Resolves with the chosen paths, or `[]` on cancel. */
+export async function pickImages(title: string): Promise<string[]> {
+  if (override) return override.pickImages(title);
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const chosen = await open({
+    multiple: true,
+    directory: false,
+    title,
+    filters: [{ name: "JPG, PNG", extensions: ["jpg", "jpeg", "png"] }],
+  });
+  if (Array.isArray(chosen)) return chosen;
+  return typeof chosen === "string" ? [chosen] : [];
+}
+
+/** Listens for files dropped on the window. Returns the function that stops listening. */
+export async function listenFileDrops(handlers: FileDropHandlers): Promise<() => void> {
+  if (override) return override.listenFileDrops(handlers);
+  if (!isTauri()) return () => {};
+  const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+  return getCurrentWebview().onDragDropEvent((event) => {
+    const { type } = event.payload;
+    if (type === "enter" || type === "over") handlers.onHover(true);
+    else if (type === "leave") handlers.onHover(false);
+    else if (type === "drop") {
+      handlers.onHover(false);
+      handlers.onDrop(event.payload.paths);
+    }
+  });
 }
 
 /** Opens the system "save as" dialog for a .zip. Resolves with the chosen path, or `null` on cancel. */
