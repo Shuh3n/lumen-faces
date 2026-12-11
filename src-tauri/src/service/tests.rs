@@ -1046,6 +1046,55 @@ fn write_enrollment(dir: &Path) {
 }
 
 #[test]
+fn adding_a_person_copies_their_photos_into_the_project_and_enrolls_them() {
+    let h = plain();
+    h.service
+        .create_project(&h.project_dir("p"))
+        .expect("create");
+    let source = h.tmp.path().join("gallery");
+    write_photos(&source, 4, 7000);
+    fs::write(source.join("notes.txt"), b"not a photo").expect("write");
+    let picked: Vec<PathBuf> = fs::read_dir(&source)
+        .expect("read")
+        .map(|e| e.expect("entry").path())
+        .collect();
+
+    assert_eq!(
+        h.service.add_person("  ", &picked).unwrap_err().code,
+        "name_required"
+    );
+    assert_eq!(
+        h.service
+            .add_person("Ana Perez", &[source.join("notes.txt")])
+            .unwrap_err()
+            .code,
+        "no_images"
+    );
+
+    h.service.add_person("Ana Perez", &picked).expect("add");
+    let finished = h.sink.enroll_finished();
+    h.wait_slot();
+    assert_eq!(finished.people.len(), 1);
+    assert_eq!(finished.people[0].name, "Ana Perez");
+    assert_eq!(finished.people[0].feedback.len(), 4);
+
+    let folder = h.project_dir("p").join("people").join("001_Ana_Perez");
+    assert_eq!(fs::read_dir(&folder).expect("folder").count(), 4);
+    assert_eq!(
+        h.service.project_summary().expect("summary").people_count,
+        1
+    );
+    assert!(
+        source.join("img_000.jpg").exists(),
+        "originals are left alone"
+    );
+
+    // Forgetting the face data forgets the copied photos as well.
+    h.service.purge_biometrics().expect("purge");
+    assert!(!h.project_dir("p").join("people").exists());
+}
+
+#[test]
 fn enrolling_a_folder_reports_progress_and_per_photo_feedback() {
     let h = plain();
     h.service

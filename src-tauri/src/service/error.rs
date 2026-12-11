@@ -32,6 +32,7 @@ pub mod code {
     pub const EXPORT_NOT_WRITABLE: &str = "export_not_writable";
     pub const PERSON_NOT_FOUND: &str = "person_not_found";
     pub const NAME_REQUIRED: &str = "name_required";
+    pub const NO_IMAGES: &str = "no_images";
     pub const UNNAMED_NOT_FOUND: &str = "unnamed_not_found";
     pub const FOLDER_NOT_ALLOWED: &str = "folder_not_allowed";
     pub const CANNOT_OPEN_FOLDER: &str = "cannot_open_folder";
@@ -181,6 +182,14 @@ impl AppError {
     /// A person was given an empty name.
     pub fn name_required() -> Self {
         Self::new(code::NAME_REQUIRED, "Type a name for this person.")
+    }
+
+    /// A person was added without any usable photo.
+    pub fn no_images() -> Self {
+        Self::new(
+            code::NO_IMAGES,
+            "Add at least one JPG or PNG photo of this person.",
+        )
     }
 
     /// The group of faces that was given a name is no longer there (the photos were sorted
@@ -338,6 +347,7 @@ mod tests {
             AppError::export_inside_photos(),
             AppError::export_not_writable(),
             AppError::person_not_found(),
+            AppError::no_images(),
             AppError::folder_not_allowed(),
             AppError::cannot_open_folder(),
             AppError::cannot_open_page(),

@@ -21,6 +21,7 @@ impl AppService {
         let project = self.project()?;
         let _slot = self.inline_job(JobKind::Privacy)?;
         let purged = project.purge_biometrics()?;
+        super::people::remove_all_copies(project.dir());
         // The pictures of faces the review screens cut out are cached apart from the project's
         // own `cache/faces`: they identify people just as well, so they go too (the whole
         // thumbnail cache is rebuilt on demand).
@@ -49,7 +50,15 @@ impl AppService {
         if !store.people()?.iter().any(|p| p.id == PersonId(person)) {
             return Err(AppError::person_not_found());
         }
+        let name = store
+            .people()?
+            .into_iter()
+            .find(|p| p.id == PersonId(person))
+            .map(|p| p.name);
         let deleted = store.delete_person(PersonId(person))?;
+        if let Some(name) = name {
+            super::people::remove_person_copies(project.dir(), &name);
+        }
         let matching = self.rematch_now(&project)?;
         Ok(DeletedPersonDto {
             reference_photos: deleted.samples,

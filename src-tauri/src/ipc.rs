@@ -155,6 +155,19 @@ async fn scan(service: State<'_, AppService>) -> Result<(), AppError> {
 }
 
 #[tauri::command]
+async fn add_person(
+    service: State<'_, AppService>,
+    name: String,
+    images: Vec<String>,
+) -> Result<(), AppError> {
+    blocking(&service, move |s| {
+        let images: Vec<std::path::PathBuf> = images.into_iter().map(Into::into).collect();
+        s.add_person(&name, &images)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn enroll_folder(service: State<'_, AppService>, path: String) -> Result<(), AppError> {
     blocking(&service, move |s| s.enroll_folder(Path::new(&path))).await
 }
@@ -437,6 +450,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             remove_root,
             scan,
             enroll_folder,
+            add_person,
             start_processing,
             pause_processing,
             resume_processing,

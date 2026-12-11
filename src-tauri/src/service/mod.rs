@@ -13,6 +13,7 @@ mod jobs;
 pub mod lifecycle;
 pub mod models;
 pub mod opener;
+mod people;
 mod privacy;
 pub mod progress;
 pub mod recent;
