@@ -9,6 +9,7 @@ import { Button } from "../../components/ui/button";
 import * as CollapsiblePrimitive from "@radix-ui/react-collapsible";
 
 import { Collapsible, CollapsibleContent } from "../../components/ui/collapsible";
+import { RemovePersonButton } from "../people-gallery/RemovePersonButton";
 import { PhotoLightbox } from "./PhotoLightbox";
 
 const PHOTO = /\.(jpe?g|png)$/i;
@@ -24,13 +25,15 @@ interface PeopleListProps {
   disabled?: boolean;
   /** Adds and/or removes photos of one person. Without it the list is read-only. */
   onUpdate?: (name: string, add: string[], remove: string[]) => void;
+  /** Forgets a person with their photos (asks first). */
+  onRemove?: (id: number, name: string) => void;
   /** Names of the people whose photos are shown, kept by the parent so they stay open. */
   open?: string[];
   onOpenChange?: (name: string, open: boolean) => void;
 }
 
 /** The people already added: a profile picture, the name, and their photos one click away. */
-export function PeopleList({ version, disabled = false, onUpdate, open, onOpenChange }: PeopleListProps) {
+export function PeopleList({ version, disabled = false, onUpdate, onRemove, open, onOpenChange }: PeopleListProps) {
   const { t } = useTranslation();
   const [ownOpen, setOwnOpen] = useState<string[]>([]);
   const openNames = open ?? ownOpen;
@@ -69,11 +72,11 @@ export function PeopleList({ version, disabled = false, onUpdate, open, onOpenCh
         <Users className="size-6 text-primary" aria-hidden />
         {t("people.list.title", { count: list.length })}
       </h3>
-      <ul className="divide-y divide-border rounded-md border border-border">
+      <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
         {list.map((person) => (
           <li key={person.name}>
             <Collapsible open={openNames.includes(person.name)} onOpenChange={(isOpen) => toggle(person.name, isOpen)}>
-              <CollapsiblePrimitive.Trigger className="group flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left transition-interactive hover:bg-primary-soft">
+              <CollapsiblePrimitive.Trigger className="group flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left transition-interactive hover:bg-sunken data-[state=open]:bg-sunken">
                 <Avatar path={person.photos[0]} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{person.name}</span>
@@ -101,12 +104,22 @@ export function PeopleList({ version, disabled = false, onUpdate, open, onOpenCh
                       </li>
                     ))}
                   </ul>
-                  {onUpdate && (
-                    <Button variant="secondary" disabled={disabled} onClick={() => void addMore(person.name)}>
-                      <ImagePlus aria-hidden />
-                      {t("people.list.addMore")}
-                    </Button>
-                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    {onUpdate && (
+                      <Button variant="secondary" disabled={disabled} onClick={() => void addMore(person.name)}>
+                        <ImagePlus aria-hidden />
+                        {t("people.list.addMore")}
+                      </Button>
+                    )}
+                    {onRemove && person.id !== null && (
+                      <RemovePersonButton
+                        subtle
+                        name={person.name}
+                        disabled={disabled}
+                        onConfirm={() => onRemove(person.id as number, person.name)}
+                      />
+                    )}
+                  </div>
                 </div>
               </CollapsibleContent>
             </Collapsible>

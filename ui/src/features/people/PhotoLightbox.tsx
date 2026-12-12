@@ -46,6 +46,7 @@ export function PhotoLightbox({
             <PhotoPreview
               path={path}
               size={1400}
+              loadingClassName="h-[50vh] w-full"
               alt={fileName(path)}
               className="mx-auto max-h-[60vh] w-auto max-w-full rounded-md bg-sunken object-contain"
             />

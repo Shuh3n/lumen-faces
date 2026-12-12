@@ -50,6 +50,8 @@ export interface PeopleStepViewProps {
   onAddPerson?: (name: string, images: string[]) => void;
   /** Adds and/or removes photos of a person already added (one always stays). */
   onUpdatePhotos?: (name: string, add: string[], remove: string[]) => void;
+  /** Forgets a person (by their id in the project) with their photos. */
+  onRemovePerson?: (id: number, name: string) => void;
   /** Opens the next step (photos). Offered once someone has been added. */
   onNext?: () => void;
   onDismissError: () => void;
@@ -66,6 +68,7 @@ export function PeopleStepView({
   onChoose,
   onAddPerson,
   onUpdatePhotos,
+  onRemovePerson,
   onNext,
   onDismissError,
 }: PeopleStepViewProps) {
@@ -129,6 +132,7 @@ export function PeopleStepView({
               version={`${peopleCount}-${round}`}
               disabled={busy}
               onUpdate={onUpdatePhotos}
+              onRemove={onRemovePerson}
               open={openPeople}
               onOpenChange={(name, isOpen) =>
                 setOpenPeople((cur) => (isOpen ? [...cur, name] : cur.filter((n) => n !== name)))
@@ -136,7 +140,7 @@ export function PeopleStepView({
             />
           )}
 
-          {showForm ? (
+          <Reveal show={showForm}>
             <AddPersonForm
               disabled={busy}
               onAdd={(name, images) => {
@@ -145,19 +149,20 @@ export function PeopleStepView({
               }}
               onCancel={first ? undefined : () => setAdding(false)}
             />
-          ) : (
+          </Reveal>
+          <Reveal show={!showForm}>
             <Button variant="secondary" size="lg" disabled={busy} onClick={() => setAdding(true)}>
               <UserPlus aria-hidden />
               {t("people.addButton")}
             </Button>
-          )}
+          </Reveal>
 
-          {!first && onNext && !showForm && (
+          <Reveal show={!first && Boolean(onNext) && !showForm}>
             <Button size="lg" variant="primary" onClick={onNext} className="w-full sm:w-auto">
               {t("steps.next.photos")}
               <ArrowRight aria-hidden />
             </Button>
-          )}
+          </Reveal>
 
           <Reveal show={problemsOnly.length > 0}>
             <EnrollResults people={problemsOnly} headingRef={summaryRef} />

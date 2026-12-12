@@ -16,16 +16,18 @@ import { Button } from "../../components/ui/button";
 interface RemovePersonButtonProps {
   name: string;
   disabled?: boolean;
+  /** A quiet text button instead of a red one, for places where removing is rare. */
+  subtle?: boolean;
   onConfirm: () => void;
 }
 
 /** "Remove this person": explains what goes and what stays, and that it cannot be undone. */
-export function RemovePersonButton({ name, disabled, onConfirm }: RemovePersonButtonProps) {
+export function RemovePersonButton({ name, disabled, subtle, onConfirm }: RemovePersonButtonProps) {
   const { t } = useTranslation();
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button variant="danger" disabled={disabled}>
+        <Button variant={subtle ? "ghost" : "danger"} disabled={disabled} className={subtle ? "text-danger hover:bg-danger-soft hover:text-danger-ink" : undefined}>
           <UserMinus aria-hidden />
           {t("peopleGallery.remove.open", { name })}
         </Button>

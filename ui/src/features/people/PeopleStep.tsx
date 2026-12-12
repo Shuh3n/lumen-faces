@@ -56,6 +56,18 @@ export function PeopleStep({ peopleCount, onNext }: { peopleCount: number; onNex
     }
   }
 
+  async function removePerson(id: number) {
+    setCommandError(null);
+    try {
+      await api.deletePerson(id);
+    } catch (error) {
+      setCommandError(toUserError(error));
+    } finally {
+      void client.invalidateQueries({ queryKey: ["people-photos"] });
+      void refreshSummary(client);
+    }
+  }
+
   return (
     <PeopleStepView
       peopleCount={peopleCount}
@@ -68,6 +80,7 @@ export function PeopleStep({ peopleCount, onNext }: { peopleCount: number; onNex
       onChoose={() => void choose()}
       onAddPerson={(name, images) => void addPerson(name, images)}
       onUpdatePhotos={(name, add, remove) => void updatePhotos(name, add, remove)}
+      onRemovePerson={(id) => void removePerson(id)}
       onNext={onNext}
       onDismissError={() => {
         setCommandError(null);
