@@ -93,6 +93,9 @@ export function ProjectHome({
   // Exception: after adding people stay put, so more people can be added, the advice on photos to
   // fix is not hidden, and "Next" is the person's own choice.
   const previous = useRef(steps.current);
+  // What is open right now, so a step change does not pull the person away from sharing.
+  const shown = useRef<StepId | null>(null);
+  shown.current = expanded;
   useEffect(() => {
     const before = previous.current;
     previous.current = steps.current;
@@ -100,8 +103,10 @@ export function ProjectHome({
       before === "people" &&
       (hasProblems(useJobStore.getState().enrollResult) ||
         summary.peopleCount > 0);
-    setChosen(stayOnPeople ? "people" : null);
-    if (before !== steps.current && !stayOnPeople) setArrival(steps.current);
+    // Sharing is the last step: once the person is there, stay there while it runs and when it ends.
+    const stayOnShare = shown.current === "share";
+    setChosen(stayOnPeople ? "people" : stayOnShare ? "share" : null);
+    if (before !== steps.current && !stayOnPeople && !stayOnShare) setArrival(steps.current);
   }, [steps.current]);
 
   // Runs after the new card is open: bring it into view and give it keyboard/screen-reader focus.

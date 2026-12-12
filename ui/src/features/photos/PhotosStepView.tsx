@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, FolderPlus, ScanSearch, Users } from "lucide-react";
+import { ArrowRight, CheckCircle2, FolderPlus, FolderUp, ScanSearch, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -20,6 +20,7 @@ import { Button } from "../../components/ui/button";
 import { Callout } from "../../components/ui/callout";
 import { Progress } from "../../components/ui/progress";
 import type { UserError } from "../../lib/errors";
+import { cn } from "../../lib/utils";
 import { ProblemPhotos } from "./ProblemPhotos";
 import { ProcessingPanel } from "./ProcessingPanel";
 import { RootList } from "./RootList";
@@ -50,6 +51,8 @@ export interface PhotosStepViewProps {
   onGoToPeople: () => void;
   /** Opens step 3 (results). Offered once every photo is checked. */
   onNext: () => void;
+  /** A folder is being dragged over the window. */
+  dropping?: boolean;
   onAddFolder: () => void;
   onRemapRoot: (id: number) => void;
   onRemoveRoot: (id: number) => void;
@@ -155,16 +158,27 @@ export function PhotosStepView(props: PhotosStepViewProps) {
               </Callout>
             </Reveal>
             <Reveal show={!props.isScanning}>
-              <Button
-                size={counts.total === 0 ? "lg" : "default"}
-                variant={counts.total === 0 ? "primary" : "secondary"}
-                onClick={props.onAddFolder}
-                disabled={locked}
-                className={counts.total === 0 ? "w-full sm:w-auto" : undefined}
+              <div
+                className={cn(
+                  "space-y-3 rounded-md border-2 border-dashed p-5 text-center transition-interactive",
+                  props.dropping && !locked ? "border-primary bg-primary-soft" : "border-border-strong bg-sunken",
+                )}
               >
-                <FolderPlus aria-hidden />
-                {props.roots.length === 0 ? t("photos.add") : t("photos.addAnother")}
-              </Button>
+                <FolderUp className="mx-auto size-8 text-primary" aria-hidden />
+                <p className="font-semibold">
+                  {props.dropping && !locked ? t("photos.drop.hover") : t("photos.drop.title")}
+                </p>
+                <p className="text-muted">{t("photos.drop.or")}</p>
+                <Button
+                  size={counts.total === 0 ? "lg" : "default"}
+                  variant={counts.total === 0 ? "primary" : "secondary"}
+                  onClick={props.onAddFolder}
+                  disabled={locked}
+                >
+                  <FolderPlus aria-hidden />
+                  {props.roots.length === 0 ? t("photos.add") : t("photos.addAnother")}
+                </Button>
+              </div>
             </Reveal>
             <Reveal show={props.busy}>
               <BusyNote job={props.busyJob} />

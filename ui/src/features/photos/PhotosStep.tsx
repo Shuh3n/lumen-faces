@@ -1,13 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, pickFolder, type ProjectSummary } from "../../api";
+import { api, listenFileDrops, pickFolder, type ProjectSummary } from "../../api";
 import { toUserError, type UserError } from "../../lib/errors";
 import { useJobStore } from "../../state/job-store";
 import { refreshSummary } from "../../state/queries";
 import { engineOptionsFor, useSettingsStore } from "../../state/settings-store";
 import { PhotosStepView } from "./PhotosStepView";
+
+const ARCHIVE = /\.(zip|rar|7z|tar|gz|tgz|bz2)$/i;
+const IMAGE = /\.(jpe?g|png|heic|heif|webp|gif|bmp|tiff?|raw|cr2|nef|arw|dng)$/i;
 
 interface PhotosStepProps {
   summary: ProjectSummary;
@@ -57,6 +60,52 @@ export function PhotosStep({ summary, onGoToPeople, onNext }: PhotosStepProps) {
     }, "scan");
   };
 
+  // A folder dropped on the window is added like a chosen one. Compressed files are explained, not opened.
+  const blocked = busyOther || job.runState !== "idle" || scanning;
+  const [dropping, setDropping] = useState(false);
+  const onDrop = useRef<(paths: string[]) => void>(() => {});
+  onDrop.current = (paths) => {
+    if (blocked) return;
+    const usable = paths.filter((p) => !ARCHIVE.test(p) && !IMAGE.test(p));
+    if (usable.length === 0) {
+      const message = paths.some((p) => ARCHIVE.test(p)) ? t("photos.drop.archive") : t("photos.drop.files");
+      setCommandError({ code: "drop", message });
+      return;
+    }
+    void attempt(async () => {
+      let added = 0;
+      let failure: unknown;
+      for (const folder of usable) {
+        try {
+          await api.addRoot(folder);
+          added += 1;
+        } catch (error) {
+          failure = error;
+        }
+      }
+      if (added === 0) throw failure;
+      await refreshSummary(client);
+      await api.scan();
+    }, "scan");
+  };
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    listenFileDrops({ onHover: setDropping, onDrop: (paths) => onDrop.current(paths) })
+      .then((unlisten) => {
+        if (cancelled) unlisten();
+        else stop = unlisten;
+      })
+      .catch(() => {
+        // No drag and drop here: the button still works.
+      });
+    return () => {
+      cancelled = true;
+      stop?.();
+      setDropping(false);
+    };
+  }, []);
+
   const start = () => void attempt(() => api.startProcessing(engineOptionsFor(engine, lowPower)), "process");
   const rescan = () => void attempt(() => api.scan(), "scan");
 
@@ -96,6 +145,7 @@ export function PhotosStep({ summary, onGoToPeople, onNext }: PhotosStepProps) {
       error={commandError ?? jobError}
       onGoToPeople={onGoToPeople}
       onNext={onNext}
+      dropping={dropping}
       onAddFolder={() => void addFolder()}
       onRemapRoot={(id) => void remap(id)}
       onRemoveRoot={removeRoot}

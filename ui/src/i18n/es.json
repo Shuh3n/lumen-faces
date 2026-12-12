@@ -292,6 +292,13 @@
     "backupWarning": {
       "noSpace": "No hay espacio suficiente para guardar una copia de seguridad de tu proyecto. Tu trabajo se sigue guardando. Libera espacio pronto.",
       "other": "Lumen no pudo guardar una copia de seguridad ahora. Tu trabajo se sigue guardando."
+    },
+    "drop": {
+      "title": "Arrastra aquí una carpeta con tus fotos",
+      "hover": "Suelta la carpeta aquí",
+      "or": "o",
+      "archive": "Lumen no abre archivos ZIP, RAR ni otros comprimidos. Descomprímelo primero y suelta la carpeta que se crea.",
+      "files": "Suelta la carpeta que contiene las fotos, no fotos sueltas."
     }
   },
   "eta": {

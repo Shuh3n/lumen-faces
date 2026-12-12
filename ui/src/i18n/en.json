@@ -292,6 +292,13 @@
     "backupWarning": {
       "noSpace": "There isn't enough free space to save a safety copy of your project. Your work is still being saved. Free some space soon.",
       "other": "Lumen couldn't save a safety copy just now. Your work is still being saved."
+    },
+    "drop": {
+      "title": "Drag a folder with your photos here",
+      "hover": "Drop the folder here",
+      "or": "or",
+      "archive": "Lumen cannot open ZIP, RAR or other compressed files. Extract it first and drop the folder it makes.",
+      "files": "Drop the folder that holds the photos, not single photos."
     }
   },
   "eta": {
