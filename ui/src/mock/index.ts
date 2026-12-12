@@ -615,7 +615,7 @@ const mockApi: Api = {
   },
   async peoplePhotos() {
     requireProject();
-    return [...demoPhotos].map(([name, photos]) => ({ name, photos }));
+    return [...demoPhotos].map(([name, photos], index) => ({ id: 1000 + index, name, photos }));
   },
   async previewImage(path, longSide) {
     await wait(120);
@@ -836,6 +836,17 @@ const mockApi: Api = {
   async deletePerson(personId) {
     requireProject();
     requireFree();
+    if (personId >= 1000) {
+      const name = [...demoPhotos.keys()][personId - 1000];
+      if (name === undefined) fail("person_not_found", "That person is no longer in the project.");
+      state.job = "privacy";
+      await wait(600);
+      state.job = null;
+      demoPhotos.delete(name);
+      state.people = Math.max(0, state.people - 1);
+      const { auto, review: toCheck, unknown } = state.decisions;
+      return { referencePhotos: 3, facesReleased: 0, matching: { auto, review: toCheck, unknown } };
+    }
     const known = (await review.api.peopleList()).some((person) => person.id === personId);
     if (!known) fail("person_not_found", "That person is no longer in the project.");
     state.job = "privacy";

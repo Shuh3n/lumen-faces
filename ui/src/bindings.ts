@@ -445,6 +445,8 @@ export type PersonDto = {
 
 /**  A person added with photos, and where those photos are (inside the project folder). */
 export type PersonPhotosDto = {
+	/**  The person in the project, once they have been learned (to remove them, for instance). */
+	id?: number | null,
 	name: string,
 	/**  Full paths of the reference photos, sorted by file name. */
 	photos: string[],
