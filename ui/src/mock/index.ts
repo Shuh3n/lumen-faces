@@ -837,8 +837,7 @@ const mockApi: Api = {
     requireProject();
     requireFree();
     if (personId >= 1000) {
-      const name = [...demoPhotos.keys()][personId - 1000];
-      if (name === undefined) fail("person_not_found", "That person is no longer in the project.");
+      const name = [...demoPhotos.keys()][personId - 1000] ?? fail("person_not_found", "That person is no longer in the project.");
       state.job = "privacy";
       await wait(600);
       state.job = null;
