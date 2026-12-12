@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { HelpToggle } from "../../components/help-toggle";
+import { Reveal } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
@@ -86,11 +87,11 @@ export function ConsentDialog({ open, onConfirm, onCancel }: ConsentDialogProps)
           />
           <span>{t("projects.consent.checkbox")}</span>
         </label>
-        {!agreed && (
-          <p id="consent-hint" className="mt-2 text-muted">
+        <Reveal show={!agreed}>
+          <p id="consent-hint" className="pt-2 text-muted">
             {t("projects.consent.mustTick")}
           </p>
-        )}
+        </Reveal>
         <p className="mt-3 text-muted">{t("projects.consent.note")}</p>
 
         <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">

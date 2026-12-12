@@ -123,7 +123,7 @@ export function UnnamedPeopleSection({
                     <p className="text-muted">{t("results.unnamed.photoCount", { count: person.photoCount })}</p>
                   </div>
                 </div>
-                {editing === person.key ? (
+                <Reveal show={editing === person.key}>
                   <NameForm
                     label={label}
                     saving={savingKey === person.key}
@@ -134,7 +134,8 @@ export function UnnamedPeopleSection({
                     }}
                     onSave={(name) => onName(person.key, name)}
                   />
-                ) : (
+                </Reveal>
+                <Reveal show={editing !== person.key}>
                   <Button
                     ref={(node) => {
                       if (node) openers.current.set(person.key, node);
@@ -149,7 +150,7 @@ export function UnnamedPeopleSection({
                     <Tag aria-hidden />
                     {t("results.unnamed.giveName")}
                   </Button>
-                )}
+                </Reveal>
               </>
             );
           }}

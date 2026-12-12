@@ -11,6 +11,8 @@ interface PhotoPreviewProps {
   size?: number;
   alt: string;
   className?: string;
+  /** Extra classes while it loads, to keep the room the picture will take (no jump when it arrives). */
+  loadingClassName?: string;
 }
 
 /** A small picture of a file on this computer. Shows a calm placeholder while it loads or if it cannot. */
@@ -19,6 +21,7 @@ export function PhotoPreview({
   size = 192,
   alt,
   className,
+  loadingClassName,
 }: PhotoPreviewProps) {
   const preview = useQuery({
     queryKey: ["photo-preview", path, size],
@@ -31,7 +34,7 @@ export function PhotoPreview({
       <img
         src={preview.data}
         alt={alt}
-        className={cn("object-cover", className)}
+        className={cn("animate-fade object-cover", className)}
         draggable={false}
       />
     );
@@ -45,6 +48,7 @@ export function PhotoPreview({
         "grid place-content-center bg-sunken text-muted",
         !preview.isError && "animate-pulse",
         className,
+        loadingClassName,
       )}
     >
       {preview.isError && <ImageOff className="size-6" aria-hidden />}
