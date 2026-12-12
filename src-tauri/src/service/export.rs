@@ -175,6 +175,11 @@ impl AppService {
         }
         let out_dir = std::path::absolute(out_dir).map_err(|_| AppError::folder_not_found())?;
         check_destination(project.store(), &out_dir)?;
+        // Everything goes into one folder named after the project, so the people's folders do not
+        // end up loose among the person's other files. Continuing an export gives that very folder
+        // back, and then it is used as it is.
+        let out_dir = project_folder(&out_dir, &super::project_name(project.dir()));
+        fs::create_dir_all(&out_dir).map_err(|_| AppError::files())?;
         let wanted = to_options(
             &ExportView::new(project.store(), &options.language),
             &options,
@@ -263,6 +268,35 @@ impl AppService {
             return Err(AppError::folder_not_allowed());
         }
         self.inner.deps.opener.open(&target)
+    }
+}
+
+/// The folder the files go into: `parent/<project name>`, unless `parent` already is that folder.
+fn project_folder(parent: &Path, project: &str) -> PathBuf {
+    let name: String = project
+        .chars()
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = name.trim_matches('.').trim().to_owned();
+    let name = if name.is_empty() {
+        "Lumen".to_owned()
+    } else {
+        name
+    };
+    let already = parent
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(&name));
+    if already {
+        parent.to_owned()
+    } else {
+        parent.join(name)
     }
 }
 

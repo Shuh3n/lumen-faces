@@ -112,7 +112,8 @@ impl Harness {
     }
 
     pub(super) fn out(&self) -> PathBuf {
-        let dir = self.tmp.path().join("out");
+        // Named like the project: exports go into a folder with that name, and this one is it.
+        let dir = self.tmp.path().join("camp");
         fs::create_dir_all(&dir).expect("mkdir");
         dir
     }
@@ -544,7 +545,9 @@ fn each_export_replaces_the_memory_of_the_one_before() {
     h.export_and_wait(&first, folders());
     h.export_and_wait(&second, folders());
     let last = h.service.last_export().expect("last").expect("some");
-    assert_eq!(Path::new(&last.out_dir), second);
+    // The files of an export go into a folder named after the project.
+    assert_eq!(Path::new(&last.out_dir), second.join("camp"));
+    assert!(second.join("camp").is_dir());
 }
 
 // --------------------------------------------------------------- open folder
