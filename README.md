@@ -8,7 +8,7 @@ Sort event photos by person: offline, free, and open source.
 
 Enroll each attendee with a few reference photos. Lumen Faces finds them in every event photo, lets you quickly check the uncertain ones, and exports one folder, collage, or zip per person. Your photos never leave your computer.
 
-> **Status:** early release (0.2.0). The design and decisions are in [docs/PLAN.md](docs/PLAN.md).
+> **Status:** early release (0.3.0). The design and decisions are in [docs/PLAN.md](docs/PLAN.md).
 
 > **New to Lumen Faces, or a family member or organizer?** Read the plain-language guide, with privacy, how it works and legal notices: [docs/ABOUT.md](docs/ABOUT.md) (English) · [docs/ACERCA-DE.md](docs/ACERCA-DE.md) (Español).
 
