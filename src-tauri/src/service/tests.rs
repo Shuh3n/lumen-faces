@@ -1144,6 +1144,15 @@ fn adding_a_person_copies_their_photos_into_the_project_and_enrolls_them() {
     assert_eq!(after[0].photos.len(), 3);
     assert!(!photos[1].exists());
 
+    // Removing the person takes their copied photos with them.
+    let id = after[0].id.expect("the person was learned");
+    h.service.delete_person(id).expect("remove");
+    assert!(h.service.people_photos().expect("list").is_empty());
+    h.service
+        .add_person("Ana Perez", &[more.join("img_000.jpg")])
+        .expect("add again");
+    h.wait_slot();
+
     // Forgetting the face data forgets the copied photos as well.
     h.service.purge_biometrics().expect("purge");
     assert!(!h.project_dir("p").join("people").exists());

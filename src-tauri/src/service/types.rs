@@ -111,6 +111,8 @@ pub struct PurgeSummaryDto {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PersonPhotosDto {
+    /// The person in the project, once they have been learned (to remove them, for instance).
+    pub id: Option<i64>,
     pub name: String,
     /// Full paths of the reference photos, sorted by file name.
     pub photos: Vec<String>,

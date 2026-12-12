@@ -132,9 +132,14 @@ impl AppService {
                 .into_iter()
                 .map(|p| p.display().to_string())
                 .collect();
+            let id = project
+                .store()
+                .find_person_for_folder(&person.id, &person.name)?
+                .map(|p| p.0);
             found.push((
                 folder,
                 PersonPhotosDto {
+                    id,
                     name: person.name,
                     photos,
                 },
